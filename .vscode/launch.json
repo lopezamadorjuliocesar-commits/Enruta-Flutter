@@ -10,6 +10,21 @@
             "name": "Iniciar Chrome para localhost",
             "url": "http://localhost:8080",
             "webRoot": "${workspaceFolder}"
+        },
+        {
+            "name": "EnRuta móvil (debug)",
+            "request": "launch",
+            "type": "dart",
+            "program": "lib/main.dart",
+            "args": ["--dart-define-from-file=config/env.json"]
+        },
+        {
+            "name": "EnRuta móvil (release local, sin herramientas)",
+            "request": "launch",
+            "type": "dart",
+            "flutterMode": "release",
+            "program": "lib/main.dart",
+            "args": ["--dart-define-from-file=config/env.json", "--dart-define=ENRUTA_DEV_TOOLS=false"]
         }
     ]
 }
