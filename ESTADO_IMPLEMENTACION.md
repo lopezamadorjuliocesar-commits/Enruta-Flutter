@@ -6,7 +6,7 @@ Corte: **integración con `enruta-app-bd` terminada** (2026-12-02): backend en *
 
 | Comprobación | Comando | Resultado |
 |---|---|---|
-| Backend completo | `npm run test:backend` | ✅ **208 de 208** (189 previas + traducción de parámetros, Firebase 4, portal 5, operador 2, migraciones y otras) |
+| Backend completo | `npm run test:backend` | ✅ **201 de 201** (189 previas + traducción de parámetros 1, Firebase 4, portal 5, operador 2) |
 | Los 20 escenarios | `npm run test:scenarios` | ✅ 20 de 20 (incluido el reinicio real del backend sobre el mismo esquema) |
 | Build de producción | `ng build` | ✅ sin errores ni advertencias; Firebase y portal en chunks diferidos |
 | Karma | `npm test` | ✅ 46 correctas, 1 omitida |

@@ -94,7 +94,7 @@ Una empresa registrada con validación simulada queda con `fiscal_status=SIMULAT
 ## 8. Pruebas
 
 ```bash
-npm run test:backend                         # 208 pruebas node:test (PostgreSQL: cada prueba en su propio esquema; TEST_DATABASE_URL opcional)
+npm run test:backend                         # 201 pruebas node:test (PostgreSQL: cada prueba en su propio esquema; TEST_DATABASE_URL opcional)
 npm run test:scenarios                       # los 20 escenarios críticos como un solo recorrido (esquema propio, con reinicio del backend)
 npm run verify:phase4                        # build + backend + 20 escenarios + Karma, con informe (código 1 si algo falla)
 npm test                                     # Karma (CHROME_BIN=/ruta/a/chrome si no está en el PATH)
@@ -111,7 +111,7 @@ npm run e2e:operador                         # datos de operador en Mi perfil y 
 | Comprobación | Resultado |
 |---|---|
 | `ng build` producción | sin errores ni advertencias (bundle inicial ≈ 1.0 MB; Firebase y portal en chunks diferidos) |
-| Backend (`test:backend`, PostgreSQL 16) | 208 de 208 |
+| Backend (`test:backend`, PostgreSQL 16) | 201 de 201 |
 | Escenarios críticos (`test:scenarios`) | 20 de 20 |
 | Karma (`npm test`) | 46 correctas, 1 omitida |
 | E2E fases 1 / 2 / 3 / 3b sobre PostgreSQL | 12/12 · 15/15 · 17/17 · 14/14 |
