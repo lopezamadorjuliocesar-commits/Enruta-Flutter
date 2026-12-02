@@ -42,7 +42,8 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.get('/system/client-config', wrap(async (_req, res) => {
     const localMail = config.mailMode === 'local' && !config.production;
     const demoHint = localMail && !!(await store.read((r) => r.users.findByEmail('demo@enruta.mx')));   // solo si `seed:reset` sembró el perfil de prueba
-    res.json({ mapboxToken: config.mapboxPublicToken, mailMode: config.mailMode, localMail, demoHint });
+    // firebase: configuración WEB pública; solo se entrega si el backend tiene su cuenta de servicio (si no, el cliente usa SSE).
+    res.json({ mapboxToken: config.mapboxPublicToken, mailMode: config.mailMode, localMail, demoHint, firebase: services.firebase?.enabled ? config.firebaseWeb : null });
   }));
 
   router.post('/companies/validate-rfc', limiter(6, 60_000), wrap(async (req, res) => { const r = await auth.validateRfc(req.body || {}); res.status(r.httpStatus).json(r.body); }));
@@ -75,6 +76,12 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.use(authed);
   router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true }); }));
   router.get('/session', wrap(async (req, res) => res.json(await auth.sessionInfo(req.ctx))));
+  // Firebase Authentication: Custom Token con los claims de firestore.rules (empresa, centros y acceso a la torre de control).
+  router.get('/firebase/token', wrap(async (req, res) => {
+    const fb = services.firebase;
+    if (!fb?.enabled) return res.json({ enabled: false });
+    res.json({ enabled: true, projectId: fb.projectId, token: await fb.customToken(req.ctx) });
+  }));
   router.put('/session/center', wrap(async (req, res) => { await auth.setActiveCenter(req.ctx, req.body?.centerId ?? null); res.json(await auth.sessionInfo({ ...req.ctx, centerId: req.body?.centerId ?? null })); }));
 
   router.get('/auth/sessions', wrap(async (req, res) => res.json(await auth.listSessions(req.ctx))));

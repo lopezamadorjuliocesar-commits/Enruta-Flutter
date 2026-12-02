@@ -34,6 +34,7 @@
     "angularx-qrcode": "^22.0.1",
     "express": "^4.18.2",
     "fflate": "^0.8.3",
+    "firebase": "^12.19.0",
     "mapbox-gl": "^3.34.2",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",

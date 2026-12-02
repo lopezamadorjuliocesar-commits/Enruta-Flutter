@@ -61,7 +61,7 @@ async function startApp(over = {}) {
   const ownSchema = !over.dbSchema;
   const dbSchema = over.dbSchema || testSchema();
   const config = createConfig({}, { databaseUrl: TEST_DB_URL, dbSchema, storageDir: path.join(dir, 'storage'), bcryptCost: 4, rateLimit: false, mailMode: 'local', rfcMode: 'local', pacMode: 'local',
-    rfcLocalTimeoutMs: 10, queuePollMs: 25, publicWebUrl: 'http://localhost:4200', ...over });
+    rfcLocalTimeoutMs: 10, queuePollMs: 25, publicWebUrl: 'http://localhost:4200', firebaseEnabled: false, ...over });
   const clock = over.clock || makeClock();
   const rt = await createRuntime(config, { clock, logger: process.env.TEST_LOG ? console : silent, fetchImpl: over.fetchImpl });
   const server = http.createServer(rt.app);

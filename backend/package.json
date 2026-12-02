@@ -10,7 +10,8 @@
     "seed:reset": "node scripts/seed-reset.js --yes",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "example:idoo": "node examples/idoo-example.js",
-    "test:scenarios": "node --test --test-timeout=60000 test/scenarios.test.js"
+    "test:scenarios": "node --test --test-timeout=60000 test/scenarios.test.js",
+    "verificar:bd": "node scripts/verificar-bd.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -18,6 +19,7 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-rate-limit": "^7.4.0",
+    "firebase-admin": "^13.10.0",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^6.10.1",
     "pg": "^8.23.1"

@@ -3,6 +3,8 @@ import { Subscription, timer } from 'rxjs';
 import { EventStream, ServerEvent } from './events/event-stream.service';
 import { ApiClient, isCancelled } from './http/api-client';
 import { ScopeStore } from './session/scope.store';
+import { SessionStore } from './session/session.store';
+import { FirebaseLive } from './firebase-live.service';
 
 export type VehicleStatus = 'REAL' | 'SIMULATED' | 'STALE' | 'OFFLINE';
 export interface Vehicle {
@@ -22,6 +24,9 @@ export class TrackingStore {
   private readonly api = inject(ApiClient);
   private readonly events = inject(EventStream);
   private readonly scope = inject(ScopeStore);
+  private readonly session = inject(SessionStore);
+  /** Réplica en Firestore (opcional): si el backend tiene Firebase, las posiciones llegan también por ahí; SSE sigue de respaldo. */
+  readonly firebase = inject(FirebaseLive);
 
   readonly raw = signal<Vehicle[]>([]);
   readonly simulationsRunning = signal<string[]>([]);
@@ -55,9 +60,17 @@ export class TrackingStore {
     this.subs = this.events.on('position').subscribe((e) => this.onPosition(e));
     this.subs.add(this.events.on('route.updated', 'route.assigned', 'route.cancelled').subscribe(() => void this.load()));
     this.subs.add(timer(5000, 5000).subscribe(() => this.now.set(Date.now())));
-    this.subs.add(this.scope.cancel$.subscribe(() => this.reset()));
+    // Al cambiar de centro o de sesión, FirebaseLive se detiene solo; se vuelve a escuchar con el ámbito nuevo.
+    this.subs.add(this.scope.cancel$.subscribe(() => { this.reset(); this.subs?.add(timer(0).subscribe(() => void this.watchFirestore())); }));
+    void this.watchFirestore();
   }
-  stop(): void { this.subs?.unsubscribe(); this.subs = null; }
+  stop(): void { this.subs?.unsubscribe(); this.subs = null; void this.firebase.stop(); }
+
+  private async watchFirestore(): Promise<void> {
+    const info = this.session.info(); if (!info) return;
+    const centers = info.activeCenterId ? [info.activeCenterId] : info.centers.map((c) => c.id);
+    await this.firebase.watchPositions(info.company.id, centers, (p) => this.onPosition(p as unknown as ServerEvent));
+  }
   reset(): void { this.raw.set([]); this.simulationsRunning.set([]); this.loaded.set(false); this.error.set(''); }
 
   async load(): Promise<void> {

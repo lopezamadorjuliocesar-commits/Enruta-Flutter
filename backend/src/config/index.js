@@ -40,6 +40,12 @@ function loadEnvFile(file, env = process.env) {
 // Token público de Mapbox (pk.*): es público por diseño, ya estaba en el repositorio. Restringirlo por URL en Mapbox.
 const DEFAULT_MAPBOX_PUBLIC_TOKEN = 'pk.eyJ1IjoianVsaW9jZXNhcmxvcGV6YW1kb3IiLCJhIjoiY213YjVxcXNjMDA2czMwb2NpZTMwcDU3cSJ9.PQmJ73qmNNfrAxLN8X6tRw';
 const DEV_ENCRYPTION_KEY = 'enruta-dev-only-encryption-key-change-me';
+// Configuración WEB de Firebase (pública por diseño: la seguridad la dan firestore.rules y el backend). Proyecto enruta-app-f9773.
+// Para usar otro proyecto, define las variables FIREBASE_WEB_* en backend/.env (Firebase Console → Configuración → Tus apps → Web).
+const DEFAULT_FIREBASE_WEB = {
+  apiKey: 'AIzaSyAY_p7G11MTM-axfIIzCmk6tmVM4kI1phk', authDomain: 'enruta-app-f9773.firebaseapp.com', projectId: 'enruta-app-f9773',
+  storageBucket: 'enruta-app-f9773.firebasestorage.app', messagingSenderId: '107799972398', appId: '1:107799972398:web:93c5a28742e951fe0b6dbf',
+};
 
 function createConfig(env = process.env, overrides = {}) {
   const nodeEnv = envStr(env, 'NODE_ENV', 'development');
@@ -78,6 +84,15 @@ function createConfig(env = process.env, overrides = {}) {
     validationTokenMinutes: Math.ceil(envInt(env, 'RFC_VALIDATION_TTL_SECONDS', 1800) / 60),
     pacMode: envStr(env, 'PAC_MODE', 'local').toLowerCase(),
     mapboxPublicToken: envStr(env, 'MAPBOX_PUBLIC_TOKEN', DEFAULT_MAPBOX_PUBLIC_TOKEN),
+    backendRoot: BACKEND_ROOT,
+    // Firebase (opcional): Auth con Custom Tokens + réplica de GPS y alertas en Firestore. Sin la cuenta de servicio no se usa.
+    firebaseEnabled: envBool(env, 'FIREBASE_ENABLED', true),
+    firebaseCredentials: envStr(env, 'GOOGLE_APPLICATION_CREDENTIALS', './firebase-service-account.json'),
+    firebaseWeb: {
+      apiKey: envStr(env, 'FIREBASE_WEB_API_KEY', DEFAULT_FIREBASE_WEB.apiKey), authDomain: envStr(env, 'FIREBASE_WEB_AUTH_DOMAIN', DEFAULT_FIREBASE_WEB.authDomain),
+      projectId: envStr(env, 'FIREBASE_WEB_PROJECT_ID', DEFAULT_FIREBASE_WEB.projectId), storageBucket: envStr(env, 'FIREBASE_WEB_STORAGE_BUCKET', DEFAULT_FIREBASE_WEB.storageBucket),
+      messagingSenderId: envStr(env, 'FIREBASE_WEB_MESSAGING_SENDER_ID', DEFAULT_FIREBASE_WEB.messagingSenderId), appId: envStr(env, 'FIREBASE_WEB_APP_ID', DEFAULT_FIREBASE_WEB.appId),
+    },
     gpsStaleSeconds: envInt(env, 'GPS_STALE_SECONDS', 120),
     gpsOfflineSeconds: envInt(env, 'GPS_OFFLINE_SECONDS', 900),
     simulatorEnabled: envBool(env, 'SIMULATOR_ENABLED', !production),

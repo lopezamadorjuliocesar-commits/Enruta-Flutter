@@ -3,7 +3,10 @@
 // Cada evento lleva companyId (obligatorio) y opcionalmente userId (destinatario) o centerId (solo quienes lo ven).
 
 class EventBus {
-  constructor({ heartbeatMs = 25_000, logger = console } = {}) { this.subs = new Set(); this.heartbeatMs = heartbeatMs; this.logger = logger; this.seq = 0; }
+  constructor({ heartbeatMs = 25_000, logger = console } = {}) { this.subs = new Set(); this.taps = new Set(); this.heartbeatMs = heartbeatMs; this.logger = logger; this.seq = 0; }
+
+  /** Observador de todos los eventos publicados (p. ej. réplica en Firestore). Devuelve la función de baja. */
+  tap(fn) { this.taps.add(fn); return () => this.taps.delete(fn); }
 
   /** Registra una respuesta SSE. `scope` = { companyId, userId, centerIds:Set|'all' }. Devuelve la función de baja. */
   subscribe(res, scope) {
@@ -20,6 +23,7 @@ class EventBus {
   publish(evt) {
     const { companyId, userId = null, centerId = null, type, data = {} } = evt;
     const frame = `id: ${++this.seq}\nevent: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    for (const t of this.taps) { try { t(evt); } catch (e) { this.logger.warn?.(`[bus] observador falló: ${e.message}`); } }
     let n = 0;
     for (const s of [...this.subs]) {
       if (s.scope.companyId !== companyId) continue;

@@ -10,6 +10,9 @@ config/env.json
 
 # ── Panel web Angular / backend ──
 /backend/.env
+# Cuenta de servicio de Firebase (clave privada): NUNCA al repositorio
+**/firebase-service-account*.json
+**/*-firebase-adminsdk-*.json
 /backend/node_modules/
 node_modules
 

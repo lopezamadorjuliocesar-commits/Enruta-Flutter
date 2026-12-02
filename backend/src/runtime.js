@@ -22,6 +22,7 @@ const { createInventoryService } = require('./services/inventory.service');
 const { createReportsService } = require('./services/reports.service');
 const { createIntegrations } = require('./services/integrations');
 const { createSettlementsService } = require('./services/settlements.service');
+const { createFirebase, replicateBusToFirestore, replicateAlert } = require('./integrations/firebase');
 const { CATALOG } = require('./services/permissions');
 const http = require('./middleware/http');
 const createRoutes = require('./routes');
@@ -43,6 +44,8 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   adapters.rfc.validate = async (input) => { const out = await rfcValidate(input); if (!out.simulated) integrations.record('rfc', ['VERIFIED', 'REJECTED', 'MISMATCH'].includes(out.status), out.message); return out; };
   const queue = createQueue({ store, config, now: clock, logger });
   const bus = new EventBus({ logger });
+  const firebase = createFirebase(config, { logger });
+  const untapFirebase = replicateBusToFirestore(bus, firebase);
   const auth = createAuthService({ config, store, queue, adapters, clock, bus });
   const admin = createAdminService({ store, clock, auth, bus });
   const catalog = createCatalogService({ store, clock });
@@ -58,7 +61,11 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const tracking = createTrackingService({ store, clock, bus, config });
   await tracking.resetSimulations();
   queue.register('SEND_MAIL', async (payload) => { try { await adapters.mail.send(payload); integrations.record('mail', true); } catch (e) { integrations.record('mail', false, e); throw e; } return { scrubPayload: true }; });
-  queue.register('NOTIFY', async ({ companyId, centerId = null, category = 'Sistema', title, detail = null }) => { await store.tx((r) => r.notifications.add({ companyId, centerId, category, title, detail, createdAt: new Date(clock()).toISOString() })); });
+  queue.register('NOTIFY', async ({ companyId, centerId = null, category = 'Sistema', title, detail = null }) => {
+    const n = { companyId, centerId, category, title, detail, createdAt: new Date(clock()).toISOString() };
+    const id = await store.tx((r) => r.notifications.add(n));
+    await replicateAlert(firebase, { ...n, id });
+  });
   queue.register('CARTA_PORTE_STAMP', async (payload, job) => { try { const out = await fiscal.stampJob(payload, job); if (config.pacMode === 'live') integrations.record('pac', true); return out; } catch (e) { if (config.pacMode === 'live') integrations.record('pac', false, e); throw e; } });
   queue.register('STOCK_ALERT', (payload) => inventory.stockAlertJob(payload));
 
@@ -69,11 +76,11 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use('/api', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', http.csrfGuard);
-  const services = { reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
+  const services = { firebase, reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
   app.use('/api', createRoutes({ config, store, queue, services, adapters, files, clock, bus, idempotency: require('./middleware/idempotency')({ store, clock }) }));
   app.use(http.errorHandler(logger));
 
-  return { app, config, store, queue, services, adapters, files, clock, bus,
-    async close() { tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
+  return { app, config, store, queue, services, adapters, files, clock, bus, firebase,
+    async close() { untapFirebase(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
 }
 module.exports = { createRuntime };
