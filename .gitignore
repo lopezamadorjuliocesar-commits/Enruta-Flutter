@@ -1,3 +1,4 @@
+# ── App móvil Flutter ──
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
@@ -6,3 +7,13 @@ coverage/
 # Configuración local con secretos (usar config/env.example.json como base)
 config/env.json
 *.env
+
+# ── Panel web Angular / backend ──
+/backend/.env
+/backend/node_modules/
+node_modules
+
+.angular/cache/
+
+/backend/data/
+/backend/storage/
