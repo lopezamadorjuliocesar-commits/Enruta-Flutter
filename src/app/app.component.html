@@ -74,9 +74,9 @@
       <header class="topbar">
         <div class="mobile-brand"><span class="brand-mark">E</span> EnRuta</div>
         <div class="breadcrumbs">Panel administrador <span>/</span> <strong>{{ state.title }}</strong></div>
-        <select class="mobile-nav-select" aria-label="Navegación" [(ngModel)]="state.view" (ngModelChange)="state.navigate($event)">
-          @for (group of state.navigation; track group.label) { <optgroup [label]="group.label">@for (item of group.items; track item.view) { <option [value]="item.view">{{ item.label }}</option> }</optgroup> }
-          <option value="planner">Planeador de rutas</option><option value="publish">Publicar configuración</option><option value="profile">Mi perfil</option><option value="notifications">Notificaciones</option><option value="context">Cambiar de contexto</option>
+        <select #mobileNav class="mobile-nav-select" aria-label="Navegación" [ngModel]="state.view" (ngModelChange)="state.navigate($event); mobileNav.value = state.view">
+          @for (group of state.navigation; track group.label) { <optgroup [label]="group.label">@for (item of group.items; track item.view) { @if (state.canAccess(item.view)) { <option [value]="item.view">{{ item.label }}</option> } }</optgroup> }
+          @if (state.canAccess('planner')) { <option value="planner">Planeador de rutas</option> }@if (state.canAccess('publish')) { <option value="publish">Publicar configuración</option> }<option value="profile">Mi perfil</option><option value="notifications">Notificaciones</option><option value="context">Cambiar de contexto</option>
         </select>
         <div class="top-actions"><button class="icon-button notification-button" type="button" aria-label="Notificaciones" (click)="state.navigate('notifications')">♧@if (state.notifications.length) { <i></i> }</button><button type="button" class="top-user" (click)="state.navigate('profile')" aria-label="Mi perfil">@if (state.account?.photo) { <img [src]="state.account!.photo" alt=""> } @else { {{ state.initials }} }</button></div>
       </header>
