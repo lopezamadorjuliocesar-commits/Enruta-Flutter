@@ -1,0 +1,41 @@
+# docker-compose.yml — PostgreSQL 16 para EnRuta (desarrollo local)
+#   Levantar:   docker compose up -d
+#   Detener:    docker compose down          (agrega -v para borrar los datos)
+# Las credenciales coinciden con DATABASE_URL de backend/.env.example.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: enruta-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: enruta
+      POSTGRES_PASSWORD: enruta
+      POSTGRES_DB: enruta
+      TZ: America/Mexico_City
+      PGTZ: America/Mexico_City
+    ports:
+      - "5432:5432"
+    volumes:
+      - enruta-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U enruta -d enruta"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Servidor de ruteo propio (opcional) para el optimizador de rutas. Respeta sentidos de calles (OpenStreetMap).
+  # 1) Prepara los datos una vez:  ./osrm/preparar.sh      2) docker compose --profile osrm up -d
+  # 3) En backend/.env:  OSRM_URL=http://localhost:5000
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: enruta-osrm
+    profiles: ["osrm"]
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld --max-trip-size 200 /data/mexico-latest.osrm
+    volumes:
+      - ./osrm:/data
+    ports:
+      - "5000:5000"
+
+volumes:
+  enruta-pgdata:
