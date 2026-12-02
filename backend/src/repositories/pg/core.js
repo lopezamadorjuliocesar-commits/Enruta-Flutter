@@ -98,7 +98,7 @@ module.exports = function coreRepos(conn) {
           { phone: null, status: 'ACTIVE', defaultCenterId: null, createdAt: t, ...u }));
         return (await get('SELECT * FROM users WHERE id=?', u.id));
       },
-      async update(companyId, id, patch) { return update('users', { company_id: companyId, id }, { ...patch, updated_at: iso() }, ['name', 'phone', 'email', 'role_id', 'status', 'default_center_id', 'avatar_path', 'updated_at']); },
+      async update(companyId, id, patch) { return update('users', { company_id: companyId, id }, { ...patch, updated_at: iso() }, ['name', 'phone', 'email', 'role_id', 'status', 'default_center_id', 'avatar_path', 'updated_at', 'rfc', 'curp', 'license_number', 'license_type', 'license_expires_at']); },
       async setPassword(id, hash) { (await run('UPDATE users SET password_hash=?, failed_attempts=0, last_failed_at=NULL, locked_until=NULL, updated_at=? WHERE id=?', hash, iso(), id)); },
       async recordFailure(id, { failed, lastFailedAt, lockedUntil }) { (await run('UPDATE users SET failed_attempts=?, last_failed_at=?, locked_until=? WHERE id=?', failed, lastFailedAt, lockedUntil, id)); },
       async recordLogin(id, at) { (await run('UPDATE users SET failed_attempts=0, last_failed_at=NULL, locked_until=NULL, last_login_at=? WHERE id=?', at, id)); },

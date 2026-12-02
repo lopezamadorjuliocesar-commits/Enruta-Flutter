@@ -78,6 +78,10 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.use(authed);
   router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true }); }));
   router.get('/session', wrap(async (req, res) => res.json(await auth.sessionInfo(req.ctx))));
+  // Datos de operador (RFC, CURP, licencia federal) en «Mi perfil»; Carta Porte los consulta para la figura de transporte.
+  router.get('/profile/operator', wrap(async (req, res) => res.json(await services.operators.mine(req.ctx))));
+  router.put('/profile/operator', wrap(async (req, res) => res.json(await services.operators.update(req.ctx, req.body || {}))));
+  router.get('/operators', needAny('fiscal.manage', 'routes.write'), wrap(async (req, res) => res.json(await services.operators.list(req.ctx))));
   // Firebase Authentication: Custom Token con los claims de firestore.rules (empresa, centros y acceso a la torre de control).
   router.get('/firebase/token', wrap(async (req, res) => {
     const fb = services.firebase;

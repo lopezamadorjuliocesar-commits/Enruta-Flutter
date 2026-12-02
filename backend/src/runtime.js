@@ -23,6 +23,7 @@ const { createReportsService } = require('./services/reports.service');
 const { createIntegrations } = require('./services/integrations');
 const { createSettlementsService } = require('./services/settlements.service');
 const { createPortalService } = require('./services/portal.service');
+const { createOperatorService } = require('./services/operator.service');
 const { createFirebase, replicateBusToFirestore, replicateAlert } = require('./integrations/firebase');
 const { CATALOG } = require('./services/permissions');
 const http = require('./middleware/http');
@@ -63,6 +64,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const routes = createRoutesService({ store, clock, bus, config: configSvc, execution });
   const tracking = createTrackingService({ store, clock, bus, config });
   const portal = createPortalService({ config, store, clock });
+  const operators = createOperatorService({ store, clock });
   await tracking.resetSimulations();
   queue.register('SEND_MAIL', async (payload) => { try { await adapters.mail.send(payload); integrations.record('mail', true); } catch (e) { integrations.record('mail', false, e); throw e; } return { scrubPayload: true }; });
   queue.register('NOTIFY', async ({ companyId, centerId = null, category = 'Sistema', title, detail = null }) => {
@@ -78,7 +80,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use('/api', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', http.csrfGuard);
-  const services = { firebase, portal, reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
+  const services = { firebase, portal, operators, reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
   app.use('/api', createRoutes({ config, store, queue, services, adapters, files, clock, bus, idempotency: require('./middleware/idempotency')({ store, clock }) }));
   app.use(http.errorHandler(logger));
 

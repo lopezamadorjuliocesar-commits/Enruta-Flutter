@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, timer } from 'rxjs';
 import { makeReactive } from '../core/reactive';
 import { ApiService, CartaPorteFiscalDocument } from '../core/api.service';
+import { ApiClient } from '../core/http/api-client';
+import type { OperatorData } from '../operator/operator-profile.component';
 import type { EnrutaState } from '../core/enruta-state.service';
 import {
   CP_CATALOGS, CartaPorteData, CartaPorteRecord, buildCartaPortePdf, buildCartaPorteXml, emptyCartaPorte, emptyFigura, emptyMercancia, emptyUbicacion,
@@ -20,15 +22,19 @@ import {
 export class CartaPorteScreenComponent implements OnInit, OnDestroy {
   @Input({ required: true }) app!: EnrutaState;
   private readonly api = inject(ApiService);
+  private readonly http = inject(ApiClient);
+  /** Operadores con RFC y licencia capturados en «Mi perfil → Operador» (GET /api/operators). */
+  operators: OperatorData[] = [];
   private readonly fiscalPolls = new Map<number, Subscription>();
   readonly cat = CP_CATALOGS;
   d: CartaPorteData = emptyCartaPorte();
   showErrors = false; routeId = ''; productId = ''; busy = false; fiscalBusyId: number | null = null;
 
   // Estado que cambia tras un `await` o un temporizador: signals (la vista es OnPush).
-  constructor() { makeReactive(this, ['d', 'showErrors', 'routeId', 'productId', 'busy', 'fiscalBusyId']); }
+  constructor() { makeReactive(this, ['d', 'showErrors', 'routeId', 'productId', 'busy', 'fiscalBusyId', 'operators']); }
 
   ngOnInit(): void {
+    void this.http.get<OperatorData[]>('/operators').then((list) => (this.operators = list)).catch(() => undefined);
     this.reset();
     this.app.cartasPorte.filter((r) => r.fiscalId && this.isFiscalPending(r.fiscalStatus)).forEach((r) => this.scheduleFiscalPoll(r.id));
   }
@@ -68,6 +74,12 @@ export class CartaPorteScreenComponent implements OnInit, OnDestroy {
   }
   addRemolque(): void { this.d.auto.remolques.push({ subtipo: '', placa: '' }); }
   addFigura(): void { this.d.figuras.push(emptyFigura()); }
+  /** Llena la figura de transporte con los datos que el operador capturó en su perfil. */
+  fillFigura(i: number, userId: string): void {
+    const o = this.operators.find((x) => x.userId === userId); if (!o) return;
+    const figuras = this.d.figuras.map((f, k) => (k === i ? { ...f, tipo: '01', rfc: o.rfc ?? '', nombre: o.name, licencia: o.licenseNumber ?? '' } : f));
+    this.d = { ...this.d, figuras };
+  }
   removeFigura(i: number): void { this.d.figuras.splice(i, 1); }
 
   /** Precarga los destinos con los clientes de una ruta (completa después domicilio y fechas). */

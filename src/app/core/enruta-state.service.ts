@@ -1322,7 +1322,7 @@ export class EnrutaState {
 
   // ======================= v2: toasts, seguridad, importación, formularios, marca, liquidaciones =======================
   toastKind: 'ok' | 'error' = 'ok';
-  profileTab: 'general' | 'seguridad' | 'preferencias' | 'sesiones' = 'general';
+  profileTab: 'general' | 'seguridad' | 'preferencias' | 'sesiones' | 'operador' = 'general';
   activeForm: 'entrega' | 'cobro' | 'visita' = 'entrega';
   formsData: Record<string, DeliveryField[]> = {};
   selectedFieldId: number | null = null;
