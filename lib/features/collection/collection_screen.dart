@@ -256,7 +256,13 @@ class _CollectionState extends ConsumerState<CollectionScreen> {
               ),
           ],
           footer: PrimaryButton(
-            'Registrar cobro',
+            !inRoute
+                ? 'Disponible durante la ruta'
+                : selected.isEmpty
+                ? 'Selecciona documentos'
+                : entered <= 0
+                ? 'Captura el importe'
+                : 'Registrar cobro',
             icon: Icons.check,
             onPressed: plan == null || !inRoute
                 ? null

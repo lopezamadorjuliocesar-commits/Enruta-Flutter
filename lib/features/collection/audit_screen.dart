@@ -157,7 +157,9 @@ class _AuditState extends ConsumerState<AuditScreen> {
         ),
       ],
       footer: PrimaryButton(
-        'Guardar auditoría',
+        photos < 1 || _visible == null
+            ? 'Falta: ${[if (photos < 1) 'foto', if (_visible == null) 'exhibición visible (sí/no)'].join(' y ')}'
+            : 'Guardar auditoría',
         icon: Icons.save,
         onPressed: photos < 1 || _visible == null
             ? null

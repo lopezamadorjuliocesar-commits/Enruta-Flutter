@@ -60,6 +60,17 @@ class _LoadBodyState extends ConsumerState<_LoadBody> {
   }
 
   late final WorkdayRepository _repo;
+  final _scroll = ScrollController();
+
+  /// El campo de kilometraje queda arriba de la lista: si el error aparece
+  /// fuera de pantalla la persona no lo ve, así que se avisa y se sube a él.
+  void _kmFailed(String message) {
+    setState(() => _kmError = message);
+    snack(context, message, error: true);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(0, duration: motion(context, Dur.base), curve: Crv.out);
+    }
+  }
 
   @override
   void dispose() {
@@ -68,6 +79,7 @@ class _LoadBodyState extends ConsumerState<_LoadBody> {
     }
     _debounce?.cancel();
     _km.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -103,14 +115,11 @@ class _LoadBodyState extends ConsumerState<_LoadBody> {
   Future<void> _confirm(Vehicle? v) async {
     final km = int.tryParse(_km.text.trim());
     if (km == null) {
-      setState(() => _kmError = 'Captura el kilometraje inicial.');
+      _kmFailed('Captura el kilometraje inicial.');
       return;
     }
     if (v != null && km < v.odometerKm) {
-      setState(
-        () => _kmError =
-            'No puede ser menor al último registro (${v.odometerKm} km).',
-      );
+      _kmFailed('No puede ser menor al último registro (${v.odometerKm} km).');
       return;
     }
     setState(() => _kmError = null);
@@ -148,6 +157,7 @@ class _LoadBodyState extends ConsumerState<_LoadBody> {
       body: AsyncBody(
         value: lines,
         builder: (ls) => ListView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: EnScaffold.spaced([
             if (!editable)

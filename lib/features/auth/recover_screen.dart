@@ -55,7 +55,9 @@ class _RecoverState extends ConsumerState<RecoverPinScreen> {
 
   Future<void> _verify() async {
     try {
-      await ref.read(authRepoProvider).verifyCode(_userId!, CodePurpose.recover, _code);
+      await ref
+          .read(authRepoProvider)
+          .verifyCode(_userId!, CodePurpose.recover, _code);
       setState(() {
         _step = 2;
         _error = null;
@@ -98,70 +100,145 @@ class _RecoverState extends ConsumerState<RecoverPinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final steps = ['Identifica tu cuenta', 'Código de recuperación', 'Nuevo PIN'];
+    final steps = [
+      'Identifica tu cuenta',
+      'Código de recuperación',
+      'Nuevo PIN',
+    ];
     final children = <Widget>[
-      Row(children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(child: Container(height: 5, decoration: BoxDecoration(color: i <= _step ? AppColors.amber : AppColors.border, borderRadius: BorderRadius.circular(3)))),
+      Row(
+        children: [
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: 5,
+                decoration: BoxDecoration(
+                  color: i <= _step ? AppColors.amber : AppColors.border,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ],
         ],
-      ]),
-      Text('Paso ${_step + 1} de 3 · ${steps[_step]}', style: Theme.of(context).textTheme.titleMedium),
+      ),
+      Text(
+        'Paso ${_step + 1} de 3 · ${steps[_step]}',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
     ];
     if (_step == 0) {
       children.addAll([
         TextField(
           controller: _company,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Código de empresa', prefixIcon: Icon(Icons.business)),
+          decoration: const InputDecoration(
+            labelText: 'Código de empresa',
+            prefixIcon: Icon(Icons.business),
+          ),
           onChanged: (_) => setState(() {}),
         ),
         TextField(
           controller: _id,
           autocorrect: false,
-          decoration: const InputDecoration(labelText: 'Usuario, correo o teléfono', prefixIcon: Icon(Icons.person_search)),
+          decoration: const InputDecoration(
+            labelText: 'Usuario, correo o teléfono',
+            prefixIcon: Icon(Icons.person_search),
+          ),
           onChanged: (_) => setState(() {}),
         ),
-        const InfoBanner('Modo local: el código se deposita en el buzón local del dispositivo; no se envían correos ni SMS reales.',
-            tone: Tone.warning, icon: Icons.mark_email_unread),
+        const InfoBanner(
+          'Modo local: el código se deposita en el buzón local del dispositivo; no se envían correos ni SMS reales.',
+          tone: Tone.warning,
+          icon: Icons.mark_email_unread,
+        ),
       ]);
     } else if (_step == 1) {
       children.addAll([
-        const Text('Ingresa el código de 6 dígitos. Vence en 10 minutos y permite 5 intentos.', style: TextStyle(color: AppColors.textSubtitle)),
+        const Text(
+          'Ingresa el código de 6 dígitos. Vence en 10 minutos y permite 5 intentos.',
+          style: TextStyle(color: AppColors.textSubtitle),
+        ),
         if (AppConfig.devToolsEnabled && _message != null)
-          InfoBanner('Buzón local: ${_message!.body}', tone: Tone.warning, icon: Icons.science),
+          InfoBanner(
+            'Buzón local: ${_message!.body}',
+            tone: Tone.warning,
+            icon: Icons.science,
+          ),
         DigitBoxes(value: _code, length: 6, error: _error != null),
+        if (_error != null)
+          Semantics(
+            liveRegion: true,
+            child: InfoBanner(_error!, tone: Tone.error),
+          ),
         NumericPad(
           onDigit: (d) => setState(() {
             if (_code.length < 6) _code += d;
             _error = null;
           }),
-          onBackspace: () => setState(() => _code = _code.isEmpty ? '' : _code.substring(0, _code.length - 1)),
+          onBackspace: () => setState(
+            () => _code = _code.isEmpty
+                ? ''
+                : _code.substring(0, _code.length - 1),
+          ),
         ),
       ]);
     } else {
       children.addAll([
-        Text(_firstPin == null ? 'Crea tu nuevo PIN' : 'Confirma tu nuevo PIN', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          _firstPin == null ? 'Crea tu nuevo PIN' : 'Confirma tu nuevo PIN',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         DigitBoxes(value: _pin, length: 4, mask: true, error: _error != null),
+        if (_error != null)
+          Semantics(
+            liveRegion: true,
+            child: InfoBanner(_error!, tone: Tone.error),
+          ),
         NumericPad(
           onDigit: (d) => setState(() {
             if (_pin.length < 4) _pin += d;
             _error = null;
           }),
-          onBackspace: () => setState(() => _pin = _pin.isEmpty ? '' : _pin.substring(0, _pin.length - 1)),
+          onBackspace: () => setState(
+            () => _pin = _pin.isEmpty ? '' : _pin.substring(0, _pin.length - 1),
+          ),
         ),
       ]);
     }
-    if (_error != null) children.add(Semantics(liveRegion: true, child: InfoBanner(_error!, tone: Tone.error)));
+    // En los pasos con teclado el aviso va junto a las casillas (arriba del teclado).
+    if (_error != null && _step == 0) {
+      children.add(
+        Semantics(
+          liveRegion: true,
+          child: InfoBanner(_error!, tone: Tone.error),
+        ),
+      );
+    }
     return EnScaffold(
       title: 'Recuperar PIN',
       showSync: false,
       back: true,
       children: children,
       footer: switch (_step) {
-        0 => PrimaryButton('Generar código', icon: Icons.send, onPressed: _company.text.trim().isEmpty || _id.text.trim().isEmpty ? null : _send),
-        1 => PrimaryButton('Verificar código', icon: Icons.verified, onPressed: _code.length == 6 ? _verify : null),
-        _ => PrimaryButton(_firstPin == null ? 'Continuar' : 'Guardar nuevo PIN', icon: Icons.lock_reset, onPressed: _pin.length == 4 ? _savePin : null),
+        0 => PrimaryButton(
+          'Generar código',
+          icon: Icons.send,
+          onPressed: _company.text.trim().isEmpty || _id.text.trim().isEmpty
+              ? null
+              : _send,
+        ),
+        1 => PrimaryButton(
+          'Verificar código',
+          icon: Icons.verified,
+          onPressed: _code.length == 6 ? _verify : null,
+        ),
+        _ => PrimaryButton(
+          _firstPin == null ? 'Continuar' : 'Guardar nuevo PIN',
+          icon: Icons.lock_reset,
+          onPressed: _pin.length == 4 ? _savePin : null,
+        ),
       },
     );
   }

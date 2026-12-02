@@ -73,7 +73,7 @@ class EnScaffold extends StatelessWidget {
     final appBar = AppBar(
       automaticallyImplyLeading: false,
       leading: canBack
-          ? BackButton(onPressed: () => context.canPop() ? context.pop() : null)
+          ? BackButton(onPressed: () => leaveScreen(context))
           : null,
       backgroundColor: branded ? brand : AppColors.background,
       foregroundColor: fg,
@@ -175,8 +175,52 @@ class EnScaffold extends StatelessWidget {
             ],
           );
 
-    return Scaffold(
+    // El pie va en `bottomNavigationBar` para que los avisos flotantes
+    // (SnackBar) se coloquen encima y no tapen la acción principal. Se eleva
+    // por encima del teclado a mano porque esa ranura no lo hace sola.
+    final footerBar = footer == null
+        ? null
+        : Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Container(
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                // Con el teclado abierto ya no hay zona segura inferior.
+                maintainBottomViewPadding: false,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: 1,
+                  // El pie nunca ocupa más de la mitad de la pantalla: con texto
+                  // grande o teclado abierto se desplaza en lugar de desbordar.
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: Sp.maxContent,
+                      maxHeight: MediaQuery.sizeOf(context).height * .5,
+                    ),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(
+                        Sp.gutter,
+                        Sp.md,
+                        Sp.gutter,
+                        Sp.md,
+                      ),
+                      child: SizedBox(width: double.infinity, child: footer),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+    final scaffold = Scaffold(
       appBar: appBar,
+      bottomNavigationBar: footerBar,
       body: SafeArea(
         top: false,
         bottom: footer == null,
@@ -184,39 +228,34 @@ class EnScaffold extends StatelessWidget {
           children: [
             if (showSync) const SyncBanner(),
             Expanded(child: content),
-            if (footer != null)
-              Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.card,
-                  border: Border(top: BorderSide(color: AppColors.border)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    // El pie nunca ocupa más de la mitad de la pantalla: con texto
-                    // grande o teclado abierto se desplaza en lugar de desbordar.
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: Sp.maxContent,
-                        maxHeight: MediaQuery.sizeOf(context).height * .5,
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(
-                          Sp.gutter,
-                          Sp.md,
-                          Sp.gutter,
-                          Sp.md,
-                        ),
-                        child: SizedBox(width: double.infinity, child: footer),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),
+    );
+    // Pantallas secundarias a las que se llegó con `go` (sin pila): el botón
+    // atrás del sistema debe llevar al inicio del rol, no cerrar la app.
+    if (back == true && !context.canPop()) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) leaveScreen(context);
+        },
+        child: scaffold,
+      );
+    }
+    return scaffold;
+  }
+
+  /// Sale de una pantalla secundaria: vuelve a la anterior o, si no hay
+  /// pila (se llegó con `go`), al inicio del rol activo.
+  static void leaveScreen(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+      return;
+    }
+    final s = ProviderScope.containerOf(context).read(sessionProvider);
+    context.go(
+      !s.signedIn ? '/login' : (s.isClient ? '/negocio/entregas' : '/ruta'),
     );
   }
 
@@ -404,7 +443,7 @@ class QtyStepper extends StatelessWidget {
       children: [
         btn(
           Icons.remove,
-          'Restar',
+          'Restar · $label',
           enabled && value > min ? () => onChanged!(value - 1) : null,
         ),
         Semantics(
@@ -438,7 +477,7 @@ class QtyStepper extends StatelessWidget {
         ),
         btn(
           Icons.add,
-          'Sumar',
+          'Sumar · $label',
           enabled && value < max ? () => onChanged!(value + 1) : null,
         ),
       ],

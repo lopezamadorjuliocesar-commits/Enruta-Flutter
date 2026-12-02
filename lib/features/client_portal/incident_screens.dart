@@ -121,16 +121,17 @@ class _ClientIncidentState extends ConsumerState<ClientIncidentScreen> {
         ),
       ],
       footer: PrimaryButton(
-        'Enviar reporte',
+        _order == null || _kind == null || photos < 1
+            ? 'Falta: ${[if (_order == null) 'pedido', if (_kind == null) 'tipo de problema', if (photos < 1) 'foto'].join(', ')}'
+            : 'Enviar reporte',
         icon: Icons.send,
         onPressed: _order == null || _kind == null || photos < 1
             ? null
             : () async {
                 if (_desc.text.trim().length < 10) {
-                  setState(
-                    () => _descError =
-                        'Describe el problema (mín. 10 caracteres).',
-                  );
+                  const msg = 'Describe el problema (mín. 10 caracteres).';
+                  setState(() => _descError = msg);
+                  snack(context, msg, error: true);
                   return;
                 }
                 final deliveryId = await ref
