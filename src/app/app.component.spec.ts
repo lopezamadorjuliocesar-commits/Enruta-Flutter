@@ -567,4 +567,50 @@ describe('AppComponent', () => {
     expect(state.pendingImported).toEqual([]);
     expect(state.uploadIssues.join(' ')).toContain('indica latitud y longitud');
   });
+
+  // Repartidor: solo lectura de rutas, catálogo y clientes (sin escritura ni secciones de administración).
+  const DRIVER = ['routes.read', 'catalog.read', 'clients.read', 'prices.read', 'deliveries.execute', 'payments.collect', 'tracking.read'];
+
+  it('the mobile navigation lists only the sections the role may open and never switches to a forbidden one', async () => {
+    const state = component.state;
+    signIn({}, DRIVER); settle(); fixture.detectChanges(); await ticks(); settle();
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('select.mobile-nav-select');
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).toContain('routes');
+    for (const forbidden of ['audit', 'settlements', 'reports', 'inventory', 'users', 'devices', 'configuration', 'planner', 'publish', 'import']) expect(values).withContext(forbidden).not.toContain(forbidden);
+    state.navigate('audit');
+    expect(state.view).not.toBe('audit');
+  });
+
+  it('hides write actions without permission and refuses them without calling the server', async () => {
+    const state = component.state;
+    signIn({}, DRIVER); settle();
+    state.navigate('products'); fixture.detectChanges(); await ticks(); settle(); fixture.detectChanges();
+    const text = fixture.nativeElement.querySelector('.page-content').textContent as string;
+    expect(text).not.toContain('Importar catálogo');
+    expect(state.canWrite('producto')).toBeFalse();
+    state.openCreate('producto');
+    expect(state.modalKind).toBe('');
+    state.toggleStatus('producto', { id: 1, uid: 'p-1', name: 'X', detail: '', status: 'Activo' });
+    expect(http.match((r) => r.method !== 'GET').length).toBe(0);
+  });
+
+  it('does not let a user deactivate themselves (no 409 from the server)', () => {
+    const state = component.state;
+    signIn(); settle();
+    state.toggleStatus('usuario', { id: 1, uid: 'u-1', name: 'Admin Prueba', detail: '', status: 'Activo' });
+    expect(http.match((r) => r.method === 'PATCH').length).toBe(0);
+    expect(state.toast).toContain('propio usuario');
+  });
+
+  it('Escape closes the open dialog', () => {
+    const state = component.state;
+    signIn(); settle(); fixture.detectChanges();
+    state.openCreate('cliente'); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.modal-backdrop')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(state.modalKind).toBe('');
+    expect(fixture.nativeElement.querySelector('.modal-backdrop')).toBeNull();
+  });
 });

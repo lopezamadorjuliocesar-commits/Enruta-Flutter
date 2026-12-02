@@ -1,5 +1,5 @@
 import { ValidateFormDirective } from './core/validate-form.directive';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { FormsModule } from '@angular/forms';
@@ -61,6 +61,13 @@ export class AppComponent {
       if (path === 'login' && !this.state.authenticated) this.state.authView = 'login';
     });
   }
+  /** Escape cierra el diálogo que está encima, igual que un clic en su fondo (todos los diálogos se cierran así). */
+  @HostListener('document:keydown.escape')
+  closeTopDialog(): void {
+    const backdrops = document.querySelectorAll<HTMLElement>('.modal-backdrop');
+    backdrops[backdrops.length - 1]?.click();
+  }
+
   readonly screens = {
     login: LoginScreenComponent,
     verify: VerifyScreenComponent,

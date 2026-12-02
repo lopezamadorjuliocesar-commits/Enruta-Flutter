@@ -214,6 +214,7 @@ export class EnrutaState {
 
 
   startImport(target: ImportTarget): void {
+    if (!this.canImport(target)) { this.fail('Tu rol no tiene permiso para importar datos.'); return; }
     this.importTarget = target;
     this.uploadName = '';
     this.uploadIssues = [];
@@ -429,6 +430,19 @@ export class EnrutaState {
 
   can(code: string): boolean { return this.perms.can(code); }
 
+  /** Permiso de escritura por tipo de registro: la UI oculta las acciones y no llama al servidor si falta. */
+  private static readonly WRITE_PERMISSIONS: Record<RecordKind, string> = {
+    producto: 'catalog.write', cliente: 'clients.write', ruta: 'routes.write', usuario: 'users.manage', dispositivo: 'devices.manage',
+  };
+  canWrite(kind: RecordKind): boolean { return this.perms.can(EnrutaState.WRITE_PERMISSIONS[kind]); }
+  canImport(target: ImportTarget): boolean { return this.canAccess('import') && this.canWrite(target === 'clientes' ? 'cliente' : 'producto'); }
+  /** ¿Es el usuario de la sesión? (no puede desactivarse a sí mismo). */
+  isSelf(record: SimpleRecord): boolean { const me = this.session.info()?.user?.id; return !!me && record.uid === me; }
+  private denyWrite(kind: RecordKind): boolean {
+    if (this.canWrite(kind)) return false;
+    this.fail('Tu rol no tiene permiso para esta acción.'); return true;
+  }
+
   canAccess(view: View): boolean {
     const needed = EnrutaState.VIEW_PERMISSIONS[view] ?? [];
     return needed.every((code) => this.perms.can(code));
@@ -595,6 +609,7 @@ export class EnrutaState {
   }
 
   openCreate(kind: RecordKind): void {
+    if (this.denyWrite(kind)) return;
     this.modalKind = kind; this.editingId = null;
     this.draftName = ''; this.draftDetail = ''; this.draftCode = ''; this.draftCategory = ''; this.draftPhone = ''; this.draftLat = ''; this.draftLng = '';
     this.draftPrice = ''; this.draftEmail = ''; this.draftRole = 'Repartidor'; this.draftDay = 'Lunes'; this.draftOperator = ''; this.draftPassword = ''; this.draftDeposit = ''; this.draftDate = new Date().toISOString().slice(0, 10);
@@ -603,6 +618,7 @@ export class EnrutaState {
   }
 
   openEdit(kind: RecordKind, record: SimpleRecord): void {
+    if (this.denyWrite(kind)) return;
     this.openCreate(kind);
     this.editingId = record.id; this.draftName = record.name; this.draftDetail = record.detail; this.draftStatus = record.status;
     this.draftCode = record.code ?? ''; this.draftCategory = record.category ?? ''; this.draftPhone = record.phone ?? '';
@@ -640,6 +656,7 @@ export class EnrutaState {
   }
 
   deleteRecord(kind: RecordKind, record: SimpleRecord): void {
+    if (this.denyWrite(kind)) return;
     if (kind === 'usuario') { this.notify('Los usuarios no se eliminan para conservar su historial: usa el botón ⏻ para desactivarlos.'); return; }
     if (kind === 'producto' || kind === 'cliente' || kind === 'ruta') { void this.deleteOperational(kind, record); return; }
     if (typeof window !== 'undefined' && !window.confirm(`¿Eliminar ${this.kindLabel(kind).toLowerCase()} “${record.name}”? Esta acción no se puede deshacer.`)) return;
@@ -651,6 +668,8 @@ export class EnrutaState {
   }
 
   toggleStatus(kind: RecordKind, record: SimpleRecord): void {
+    if (this.denyWrite(kind)) return;
+    if (kind === 'usuario' && this.isSelf(record)) { this.fail('No puedes desactivar tu propio usuario.'); return; }
     if (kind === 'usuario') { void this.toggleUser(record); return; }
     if (kind === 'producto' || kind === 'cliente') { void this.toggleOperational(kind, record); return; }
     const next = record.status === 'Activo' ? 'Inactivo' : 'Activo';
