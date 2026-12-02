@@ -5,17 +5,17 @@ CREATE TABLE visits (
   center_id             TEXT NOT NULL,
   route_id              TEXT NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
   client_id             TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
-  seq                   INTEGER NOT NULL,
+  seq                   BIGINT NOT NULL,
   status                TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','CLOSED','SKIPPED')),
   arrived_at            TEXT,
-  lat                   REAL,
-  lng                   REAL,
-  distance_m            REAL,
+  lat                   DOUBLE PRECISION,
+  lng                   DOUBLE PRECISION,
+  distance_m            DOUBLE PRECISION,
   outside_radius_reason TEXT,
   skip_reason           TEXT,
   closed_at             TEXT,
-  form_version          INTEGER,
-  form_data             TEXT CHECK (form_data IS NULL OR json_valid(form_data)),
+  form_version          BIGINT,
+  form_data             TEXT CHECK (form_data IS NULL OR pg_input_is_valid(form_data, 'jsonb')),
   created_by            TEXT,
   created_at            TEXT NOT NULL
 );
@@ -28,9 +28,9 @@ CREATE TABLE deliveries (
   status          TEXT NOT NULL CHECK (status IN ('DELIVERED','PARTIAL','FAILED')),
   incident_reason TEXT,
   notes           TEXT,
-  form_version    INTEGER,
-  form_data       TEXT CHECK (form_data IS NULL OR json_valid(form_data)),
-  total_cents     INTEGER NOT NULL DEFAULT 0,
+  form_version    BIGINT,
+  form_data       TEXT CHECK (form_data IS NULL OR pg_input_is_valid(form_data, 'jsonb')),
+  total_cents     BIGINT NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
 );
@@ -39,10 +39,10 @@ CREATE UNIQUE INDEX deliveries_visit_uq ON deliveries (visit_id);
 CREATE TABLE delivery_lines (
   delivery_id      TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
   product_id       TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
-  qty_planned      INTEGER NOT NULL CHECK (qty_planned >= 0),
-  qty_delivered    INTEGER NOT NULL CHECK (qty_delivered >= 0),
-  unit_price_cents INTEGER NOT NULL DEFAULT 0,
-  discount_bp      INTEGER NOT NULL DEFAULT 0 CHECK (discount_bp BETWEEN 0 AND 10000),
+  qty_planned      BIGINT NOT NULL CHECK (qty_planned >= 0),
+  qty_delivered    BIGINT NOT NULL CHECK (qty_delivered >= 0),
+  unit_price_cents BIGINT NOT NULL DEFAULT 0,
+  discount_bp      BIGINT NOT NULL DEFAULT 0 CHECK (discount_bp BETWEEN 0 AND 10000),
   reason           TEXT,
   PRIMARY KEY (delivery_id, product_id)
 );
@@ -54,7 +54,7 @@ CREATE TABLE evidences (
   kind       TEXT NOT NULL CHECK (kind IN ('PHOTO','SIGNATURE')),
   path       TEXT NOT NULL,
   mime       TEXT NOT NULL,
-  size       INTEGER NOT NULL,
+  size       BIGINT NOT NULL,
   sha256     TEXT NOT NULL,
   created_by TEXT,
   created_at TEXT NOT NULL
@@ -62,15 +62,16 @@ CREATE TABLE evidences (
 CREATE INDEX evidences_visit_idx ON evidences (visit_id);
 
 CREATE TABLE payments (
+  seq          BIGSERIAL NOT NULL,
   id           TEXT PRIMARY KEY,
   company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   route_id     TEXT NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
   visit_id     TEXT NOT NULL REFERENCES visits(id) ON DELETE CASCADE,
   client_id    TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
   method       TEXT NOT NULL CHECK (method IN ('CASH','TRANSFER','CARD')),
-  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
   reference    TEXT,
-  form_data    TEXT CHECK (form_data IS NULL OR json_valid(form_data)),
+  form_data    TEXT CHECK (form_data IS NULL OR pg_input_is_valid(form_data, 'jsonb')),
   created_by   TEXT,
   created_at   TEXT NOT NULL
 );
@@ -78,11 +79,12 @@ CREATE INDEX payments_route_idx ON payments (route_id);
 
 -- Saldo del cliente: cargos (entregas) y abonos (cobros). Saldo pendiente = cargos − abonos.
 CREATE TABLE client_ledger (
+  seq          BIGSERIAL NOT NULL,
   id           TEXT PRIMARY KEY,
   company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   client_id    TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
   kind         TEXT NOT NULL CHECK (kind IN ('CHARGE','PAYMENT')),
-  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
   route_id     TEXT,
   visit_id     TEXT,
   ref_id       TEXT,
@@ -106,7 +108,7 @@ CREATE TABLE idempotency_keys (
   company_id   TEXT NOT NULL,
   key          TEXT NOT NULL,
   request_hash TEXT NOT NULL,
-  status_code  INTEGER,
+  status_code  BIGINT,
   response     TEXT,
   created_at   TEXT NOT NULL,
   PRIMARY KEY (company_id, key)

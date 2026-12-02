@@ -9,7 +9,7 @@ const forms = require('../src/services/forms');
 
 let app;
 test.before(async () => { app = await startApp(); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('parámetros: la herencia respeta usuario > ruta > zona > centro > empresa > sistema y reporta el origen', () => {
   const p = { EMPRESA: { visit_radius_m: 100, overdue_block_days: 20 }, 'CENTRO:c1': { visit_radius_m: 200 }, 'ZONA:z1': { visit_radius_m: 300 }, 'RUTA:r1': { visit_radius_m: 400 }, 'USUARIO:u1': { visit_radius_m: 500 } };

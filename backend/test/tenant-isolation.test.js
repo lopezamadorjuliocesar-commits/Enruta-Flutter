@@ -11,7 +11,7 @@ test.before(async () => {
   B = await registerCompany(app, { name: 'Empresa Beta SA', email: 'admin@beta.mx', mode: 'web' });
   centerA2 = (await A.client.post('/api/centers', { name: 'Norte' })).body; centerB1 = B.session.centers[0];
 });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const A1 = () => A.session.centers[0];
 

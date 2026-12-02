@@ -27,7 +27,7 @@ test('.env.example no contiene secretos y declara solo variables que existen', (
 
 test('el ejemplo, tal cual, produce una configuración válida y segura para desarrollo (modos locales, simulados)', () => {
   const env = {}; for (const [k, v] of declared) if (v.active && v.value !== '') env[k] = v.value;
-  const cfg = createConfig(env, { dbPath: ':memory:', storageDir: path.join(require('os').tmpdir(), 'enruta-env-example') });
+  const cfg = createConfig(env, { storageDir: path.join(require('os').tmpdir(), 'enruta-env-example') });
   assert.deepEqual(validateConfig(cfg), []); assert.deepEqual([cfg.rfcMode, cfg.pacMode, cfg.mailMode], ['local', 'local', 'local']);
   assert.equal(cfg.host, '0.0.0.0', 'el servidor escucha en toda la red para el QR'); assert.equal(cfg.simulatorEnabled, true); assert.deepEqual([cfg.gpsStaleSeconds, cfg.gpsOfflineSeconds], [120, 900]);
 });

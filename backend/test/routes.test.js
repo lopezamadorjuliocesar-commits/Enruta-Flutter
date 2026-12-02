@@ -15,7 +15,7 @@ test.before(async () => {
   op = await createUser(app, admin, { email: 'operador@rutas.mx', role: 'Repartidor', name: 'Operador Uno' });
   for (const [i, n] of ['Tienda A', 'Tienda B', 'Tienda C'].entries()) clients.push((await api().post('/api/clients', { name: n, lat: 19.5 + i / 100, lng: -96.9 })).body);
 });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('crear una ruta: borrador revisión 1, nombre único por empresa, historial y auditoría', async () => {
   const r = await api().post('/api/routes', { name: 'Ruta Lunes', day: 'Lunes', color: '#1769aa', operatorId: op.user.id }); assert.equal(r.status, 201);

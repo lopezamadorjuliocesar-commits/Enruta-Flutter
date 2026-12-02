@@ -12,7 +12,7 @@ test('límite por IP en login y recuperación (con RATE_LIMIT activo)', async ()
   const r = await c.post('/api/auth/login', { email: 'a@limite.mx', password: PASSWORD }); assert.equal(r.status, 429); assert.equal(r.body.code, 'LOGIN_RATE_LIMITED');
   const f = []; for (let i = 0; i < 7; i++) f.push((await app.client().post('/api/auth/forgot-password', { email: 'a@limite.mx' })).status);
   assert.deepEqual(f.slice(0, 5), [200, 200, 200, 200, 200]); assert.equal(f[6], 429);
-  await app.stop(); app.cleanup();
+  await app.stop(); await app.cleanup();
 });
 
 test('JSON inválido y rutas inexistentes devuelven errores JSON, no HTML ni trazas', async () => {
@@ -23,5 +23,5 @@ test('JSON inválido y rutas inexistentes devuelven errores JSON, no HTML ni tra
   const a = await registerCompany(app, { name: 'Err Dos SA', email: 'e2@err.mx' });
   const nf = await a.client.get('/api/no-existe'); assert.equal(nf.status, 404); assert.equal(nf.body.code, 'NOT_FOUND');
   assert.equal(res.headers.get('x-powered-by'), null);
-  await app.stop(); app.cleanup();
+  await app.stop(); await app.cleanup();
 });

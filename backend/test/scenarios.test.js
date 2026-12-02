@@ -9,16 +9,16 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { startApp, registerCompany, createUser, openStream, makeClock, PASSWORD } = require('./helpers');
+const { startApp, registerCompany, createUser, openStream, makeClock, PASSWORD, testSchema, dropSchema } = require('./helpers');
 const { PNG, JPG } = require('./field');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enruta-fase4-'));
-const dbPath = path.join(dir, 'enruta.sqlite'); const storageDir = path.join(dir, 'storage'); const clock = makeClock();
+const dbSchema = testSchema('fase4'); const storageDir = path.join(dir, 'storage'); const clock = makeClock();
 let app; let admin; let sup; let op; let prev; let readonly; let device; let center2;
 const S = {};   // estado compartido entre escenarios
 
-test.before(async () => { app = await startApp({ dbPath, storageDir, clock }); });
-test.after(async () => { await app.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+test.before(async () => { app = await startApp({ dbSchema, storageDir, clock }); });
+test.after(async () => { await app.stop(); await dropSchema(dbSchema); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const mobile = (method, url, body, { key, raw = false, headers = {}, as = () => op.client, dev = () => device } = {}) =>
   as().request(method, url, body, { raw, headers: { 'X-Device-Token': dev(), ...(method !== 'GET' && key !== null ? { 'Idempotency-Key': key || crypto.randomUUID() } : {}), ...headers } });
@@ -207,7 +207,7 @@ test('Escenario 15 — Indicadores y auditoría (desde la BD real, con filtros, 
 
 test('Escenario 16 — Persistencia tras reinicio del backend (BD y evidencias en disco, sesiones y cola)', async () => {
   const before = { token: admin.client.token, opToken: op.client.token };
-  await app.stop(); app = await startApp({ dbPath, storageDir, clock });                                              // «reinicio» real: nueva conexión al MISMO archivo
+  await app.stop(); app = await startApp({ dbSchema, storageDir, clock });                                              // «reinicio» real: nueva conexión al MISMO esquema
   const a = app.client(); a.token = before.token; admin.client.baseUrl = app.baseUrl; op.client.baseUrl = app.baseUrl; sup.client.baseUrl = app.baseUrl; prev.client.baseUrl = app.baseUrl;
   assert.equal((await admin.client.get('/api/session')).status, 200, 'la sesión sobrevive (vive en la BD)');
   assert.deepEqual((await A().get('/api/reports/summary')).body.visits, S.summary.visits); assert.deepEqual((await A().get('/api/reports/summary')).body.payments, S.summary.payments);

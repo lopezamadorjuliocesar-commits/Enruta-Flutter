@@ -6,7 +6,7 @@ const { startApp, registerCompany, createUser, PASSWORD } = require('./helpers')
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Inactivos SA', email: 'admin@inactivos.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('al inactivar, TODAS las sesiones del usuario caen de inmediato (varios navegadores) y no puede volver a entrar', async () => {
   const u = await createUser(app, admin, { email: 'baja@inactivos.mx', mode: 'web' });

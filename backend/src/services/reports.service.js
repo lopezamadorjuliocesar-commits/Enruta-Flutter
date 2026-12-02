@@ -26,11 +26,11 @@ function createReportsService({ store, clock }) {
     const f = filters(ctx, q);
     if (!f.centerIds.length) return { filters: { from: f.from, to: f.to }, empty: true };
     return store.read(async (r) => {
-      const R = r.reports; const v = R.visits(f); const del = Object.fromEntries(R.deliveries(f).map((d) => [d.status, d])); const u = R.units(f);
+      const R = r.reports; const v = (await R.visits(f)); const del = Object.fromEntries((await R.deliveries(f)).map((d) => [d.status, d])); const u = (await R.units(f));
       const delivered = n(del.DELIVERED?.n); const partial = n(del.PARTIAL?.n); const failed = n(del.FAILED?.n); const skipped = n(v.skipped); const resolved = delivered + partial + failed + skipped;
-      const pays = R.payments(f); const collected = pays.reduce((a, p) => a + n(p.cents), 0);
-      const sets = R.settlements(f); const sum = (k) => sets.reduce((a, s) => a + n(s[k]), 0);
-      const inc = new Map(); for (const i of [...R.incidents(f), ...R.extraIncidents(f)]) inc.set(i.reason, (inc.get(i.reason) ?? 0) + n(i.n));
+      const pays = (await R.payments(f)); const collected = pays.reduce((a, p) => a + n(p.cents), 0);
+      const sets = (await R.settlements(f)); const sum = (k) => sets.reduce((a, s) => a + n(s[k]), 0);
+      const inc = new Map(); for (const i of [...(await R.incidents(f)), ...(await R.extraIncidents(f))]) inc.set(i.reason, (inc.get(i.reason) ?? 0) + n(i.n));
       const sales = ['DELIVERED', 'PARTIAL', 'FAILED'].reduce((a, k) => a + n(del[k]?.cents), 0);
       return {
         filters: { from: f.from, to: f.to, centerId: f.centerIds.length === 1 ? f.centerIds[0] : null, routeId: f.routeId, operatorId: f.operatorId },
@@ -39,9 +39,9 @@ function createReportsService({ store, clock }) {
         payments: { totalCents: collected, count: pays.reduce((a, p) => a + n(p.n), 0), byMethod: Object.fromEntries(pays.map((p) => [p.method, { cents: n(p.cents), count: n(p.n) }])) },
         settlements: { count: sets.reduce((a, s) => a + n(s.n), 0), expectedCents: sum('expected'), depositedCents: sum('deposited'), diffCents: sum('diff'), withDifference: sum('with_diff'), byStatus: Object.fromEntries(sets.map((s) => [s.status, n(s.n)])) },
         incidents: [...inc].map(([reason, count]) => ({ reason, label: INCIDENT_REASONS[reason] ?? reason, count })).sort((a, b) => b.count - a.count),
-        routes: { byStatus: Object.fromEntries(R.routeStatus(f).map((s) => [s.status, n(s.n)])) },
-        byRoute: R.byRoute(f).map((x) => ({ routeId: x.route_id, route: x.route_name, operator: x.operator_name, visits: n(x.visits), closed: n(x.closed), skipped: n(x.skipped), delivered: n(x.delivered), partial: n(x.partial), failed: n(x.failed), salesCents: n(x.sales_cents), collectedCents: n(x.collected_cents), compliancePct: pct(n(x.delivered), n(x.closed) + n(x.skipped)) })),
-        byDay: R.byDay(f).map((d) => ({ day: d.day, visits: n(d.visits), closed: n(d.closed) })),
+        routes: { byStatus: Object.fromEntries((await R.routeStatus(f)).map((s) => [s.status, n(s.n)])) },
+        byRoute: (await R.byRoute(f)).map((x) => ({ routeId: x.route_id, route: x.route_name, operator: x.operator_name, visits: n(x.visits), closed: n(x.closed), skipped: n(x.skipped), delivered: n(x.delivered), partial: n(x.partial), failed: n(x.failed), salesCents: n(x.sales_cents), collectedCents: n(x.collected_cents), compliancePct: pct(n(x.delivered), n(x.closed) + n(x.skipped)) })),
+        byDay: (await R.byDay(f)).map((d) => ({ day: d.day, visits: n(d.visits), closed: n(d.closed) })),
       };
     });
   }

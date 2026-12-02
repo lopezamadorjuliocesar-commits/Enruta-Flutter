@@ -20,6 +20,7 @@ CREATE TABLE vehicles (
 CREATE UNIQUE INDEX vehicles_company_plate_uq ON vehicles (company_id, upper(plate));
 
 CREATE TABLE devices (
+  seq          BIGSERIAL NOT NULL,
   id             TEXT PRIMARY KEY,
   company_id     TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   alias          TEXT NOT NULL,

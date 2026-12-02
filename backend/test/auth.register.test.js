@@ -6,7 +6,7 @@ const { startApp, registerCompany, PASSWORD } = require('./helpers');
 
 let app;
 test.before(async () => { app = await startApp(); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const validate = (c, body) => c.post('/api/companies/validate-rfc', { razonSocial: 'Empresa Uno SA de CV', codigoPostal: '91000', ...body });
 

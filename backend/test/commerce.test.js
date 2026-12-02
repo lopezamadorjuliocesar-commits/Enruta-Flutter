@@ -8,7 +8,7 @@ const { setupField } = require('./field');
 
 let app; let seq = 0;
 test.before(async () => { app = await startApp(); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const M = (...on) => ['Preventa', 'Autoventa', 'Activos en comodato', 'Auditoría de exhibición'].map((name) => ({ name, enabled: on.includes(name) }));
 async function publishModules(f, ...on) { await f.admin.client.put('/api/config/draft', { modules: M(...on) }); return f.admin.client.post('/api/config/publish', { note: 'módulos' }); }

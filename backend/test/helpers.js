@@ -41,20 +41,38 @@ class Client {
   fork(opts) { return new Client(this.baseUrl, opts); }
 }
 
+/** URL de PostgreSQL para pruebas: TEST_DATABASE_URL, DATABASE_URL o el contenedor de docker-compose. */
+const TEST_DB_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || 'postgresql://enruta:enruta@localhost:5432/enruta';
+/** Cada app de prueba vive en su propio esquema (equivale al `:memory:` de SQLite). */
+const testSchema = (tag = 't') => `prueba_${tag}_${process.pid}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+async function dropSchema(schema) {
+  const { Client: PgClient } = require('pg');
+  const c = new PgClient({ connectionString: TEST_DB_URL }); await c.connect();
+  try { await c.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); } finally { await c.end(); }
+}
+/** Conexión directa al esquema de una prueba (para revisar filas en la BD). */
+async function openTestConnection(schema) {
+  const { openConnection } = require('../src/db/postgres');
+  return openConnection({ url: TEST_DB_URL, schema, logger: silent });
+}
+
 async function startApp(over = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enruta-test-'));
-  const config = createConfig({}, { dbPath: ':memory:', storageDir: path.join(dir, 'storage'), bcryptCost: 4, rateLimit: false, mailMode: 'local', rfcMode: 'local', pacMode: 'local',
+  const ownSchema = !over.dbSchema;
+  const dbSchema = over.dbSchema || testSchema();
+  const config = createConfig({}, { databaseUrl: TEST_DB_URL, dbSchema, storageDir: path.join(dir, 'storage'), bcryptCost: 4, rateLimit: false, mailMode: 'local', rfcMode: 'local', pacMode: 'local',
     rfcLocalTimeoutMs: 10, queuePollMs: 25, publicWebUrl: 'http://localhost:4200', ...over });
   const clock = over.clock || makeClock();
-  const rt = await createRuntime(config, { clock, logger: silent, fetchImpl: over.fetchImpl });
+  const rt = await createRuntime(config, { clock, logger: process.env.TEST_LOG ? console : silent, fetchImpl: over.fetchImpl });
   const server = http.createServer(rt.app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   return {
     rt, config, clock, dir, baseUrl, server,
     client: (opts) => new Client(baseUrl, opts),
-    async stop() { await new Promise((r) => server.close(r)); await rt.close(); },
-    cleanup() { fs.rmSync(dir, { recursive: true, force: true }); },
+    db: rt.store.conn,
+    async stop() { await new Promise((r) => server.close(r)); await rt.close(); if (ownSchema) await dropSchema(dbSchema); },
+    async cleanup() { fs.rmSync(dir, { recursive: true, force: true }); await dropSchema(dbSchema); },
   };
 }
 
@@ -113,4 +131,4 @@ async function openStream(app, client) {
   };
 }
 
-module.exports = { openStream, startApp, registerCompany, createUser, makeClock, Client, PASSWORD, silent };
+module.exports = { openStream, startApp, testSchema, dropSchema, openTestConnection, TEST_DB_URL, registerCompany, createUser, makeClock, Client, PASSWORD, silent };

@@ -7,7 +7,7 @@ const { setupField, PNG, JPG } = require('./field');
 
 let app;
 test.before(async () => { app = await startApp(); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const line = (p, planned, delivered, extra = {}) => ({ productId: p.id, qtyPlanned: planned, qtyDelivered: delivered, ...extra });
 async function arrive(f, i = 0, extra = {}) { const r = await f.call('POST', `/api/mobile/v1/routes/${f.route.id}/stops/${f.clients[i].id}/arrive`, { ...f.here(i), ...extra }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; }
@@ -59,7 +59,7 @@ test('evidencias en disco (no en SQLite): foto y firma, solo imágenes reales y 
   const photo = await up('PHOTO', JPG, 'image/jpeg'); assert.equal(photo.status, 201); assert.equal(photo.body.kind, 'PHOTO'); assert.equal(photo.body.mime, 'image/jpeg'); assert.equal(photo.body.sha256.length, 64);
   const sign = await up('SIGNATURE', PNG); assert.equal(sign.status, 201);
   assert.equal((await up('PHOTO', Buffer.from('<script>x</script>'))).status, 422); assert.equal((await up('VIDEO', PNG)).status, 422); assert.equal((await up('PHOTO', Buffer.alloc(0))).status, 422);
-  const row = app.rt.store.conn.prepare('SELECT path, size FROM evidences WHERE id=?').get(photo.body.id); assert.match(row.path, /^evidences\/.+\/\d{4}\/\d{2}\/.+\.jpg$/); assert.equal(app.rt.store.conn.prepare("SELECT COUNT(*) n FROM pragma_table_info('evidences') WHERE name IN ('data','blob','content')").get().n, 0);
+  const row = (await app.rt.store.conn.prepare('SELECT path, size FROM evidences WHERE id=?').get(photo.body.id)); assert.match(row.path, /^evidences\/.+\/\d{4}\/\d{2}\/.+\.jpg$/); assert.equal((await app.rt.store.conn.prepare("SELECT COUNT(*) n FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='evidences' AND column_name IN ('data','blob','content')").get()).n, 0);
   assert.deepEqual(Buffer.from(await app.rt.files.read(row.path)), JPG);
   const got = await fetch(app.baseUrl + sign.body.url?.replace?.('', '') || `/api/evidences/${sign.body.id}`, { headers: { Authorization: `Bearer ${f.admin.client.token}` } }).catch(() => null);
   const dl = await fetch(`${app.baseUrl}/api/evidences/${photo.body.id}`, { headers: { Authorization: `Bearer ${f.admin.client.token}` } }); assert.equal(dl.status, 200); assert.equal(dl.headers.get('content-type'), 'image/jpeg'); assert.deepEqual(Buffer.from(await dl.arrayBuffer()), JPG);
@@ -86,7 +86,7 @@ test('cobros: métodos, referencia, saldo pendiente, sobrepago y suma por ruta',
 test('saldo vencido bloquea el crédito: se entrega de contado o con autorización', async () => {
   const f = await setupField(app, { stops: 1 }); const agua = f.products[0]; let v = await arrive(f, 0);
   await f.call('POST', `/api/mobile/v1/visits/${v.id}/delivery`, { lines: [line(agua, 10, 10)] }); await f.call('POST', `/api/mobile/v1/visits/${v.id}/close`);         // $100 a crédito
-  app.rt.store.conn.prepare("UPDATE client_ledger SET created_at='2026-09-01T12:00:00.000Z' WHERE client_id=?").run(f.clients[0].id);                      // 77 días de antigüedad
+  (await app.rt.store.conn.prepare("UPDATE client_ledger SET created_at='2026-09-01T12:00:00.000Z' WHERE client_id=?").run(f.clients[0].id));                      // 77 días de antigüedad
   await f.call('POST', `/api/mobile/v1/routes/${f.route.id}/finish`);
   const g = await setupField(app, { name: 'Segunda SA' }); assert.ok(g);
   // Segunda ruta al mismo cliente, operada por el administrador (tiene credit.authorize) y por el repartidor (no).
@@ -147,15 +147,15 @@ test('IDEMPOTENCIA: doble clic o reintento no duplican entregas, cobros ni evide
   const KEY = 'delivery-key-0001'; const body = { lines: [line(agua, 10, 10)] }; const first = await f.call('POST', `/api/mobile/v1/visits/${v.id}/delivery`, body, { key: KEY }); const replay = await f.call('POST', `/api/mobile/v1/visits/${v.id}/delivery`, body, { key: KEY });
   assert.equal(first.status, 201); assert.equal(replay.status, 201); assert.deepEqual(replay.body, first.body); assert.equal(replay.headers.get('idempotent-replay'), 'true'); assert.equal(first.headers.get('idempotent-replay'), null);
   const PK = 'payment-key-0001'; const pay = { method: 'CASH', amount: 40 }; const p1 = await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, pay, { key: PK }); const p2 = await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, pay, { key: PK });
-  assert.deepEqual(p2.body, p1.body); assert.equal(app.rt.store.conn.prepare('SELECT COUNT(*) n FROM payments WHERE visit_id=?').get(v.id).n, 1); assert.equal(app.rt.store.conn.prepare("SELECT COUNT(*) n FROM client_ledger WHERE visit_id=? AND kind='PAYMENT'").get(v.id).n, 1);
+  assert.deepEqual(p2.body, p1.body); assert.equal((await app.rt.store.conn.prepare('SELECT COUNT(*) n FROM payments WHERE visit_id=?').get(v.id)).n, 1); assert.equal((await app.rt.store.conn.prepare("SELECT COUNT(*) n FROM client_ledger WHERE visit_id=? AND kind='PAYMENT'").get(v.id)).n, 1);
   assert.equal((await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, { method: 'CASH', amount: 41 }, { key: PK })).body.code, 'IDEMPOTENCY_MISMATCH');
   const EK = 'evidence-key-0001'; const e1 = await f.call('POST', `/api/mobile/v1/visits/${v.id}/evidences?kind=PHOTO`, JPG, { raw: true, key: EK, headers: { 'Content-Type': 'image/jpeg' } }); const e2 = await f.call('POST', `/api/mobile/v1/visits/${v.id}/evidences?kind=PHOTO`, JPG, { raw: true, key: EK, headers: { 'Content-Type': 'image/jpeg' } });
-  assert.deepEqual(e2.body, e1.body); assert.equal(app.rt.store.conn.prepare('SELECT COUNT(*) n FROM evidences WHERE visit_id=?').get(v.id).n, 1);
+  assert.deepEqual(e2.body, e1.body); assert.equal((await app.rt.store.conn.prepare('SELECT COUNT(*) n FROM evidences WHERE visit_id=?').get(v.id)).n, 1);
   assert.equal((await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, pay, { key: null })).body.code, 'IDEMPOTENCY_KEY_REQUIRED'); assert.equal((await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, pay, { key: 'corta' })).status, 400);
   const CK = 'close-key-00001'; const [c1, c2] = await Promise.all([f.call('POST', `/api/mobile/v1/visits/${v.id}/close`, {}, { key: CK }), f.call('POST', `/api/mobile/v1/visits/${v.id}/close`, {}, { key: CK })]);
   assert.ok([c1.status, c2.status].every((s) => [200, 409].includes(s)) && [c1.status, c2.status].includes(200), 'dos clics simultáneos: uno procesa y el otro se repite o espera');
   const FK = 'fail-key-000001'; const bad = await f.call('POST', `/api/mobile/v1/visits/${v.id}/payments`, { method: 'CASH', amount: 1 }, { key: FK }); assert.equal(bad.status, 409, 'visita cerrada');
-  assert.equal(app.rt.store.conn.prepare('SELECT COUNT(*) n FROM idempotency_keys WHERE key=?').get(FK).n, 0, 'las respuestas de error no se conservan: se puede reintentar corregido');
+  assert.equal((await app.rt.store.conn.prepare('SELECT COUNT(*) n FROM idempotency_keys WHERE key=?').get(FK)).n, 0, 'las respuestas de error no se conservan: se puede reintentar corregido');
 });
 
 test('auditoría y aislamiento: cada paso queda registrado y otra empresa no ve nada', async () => {

@@ -8,7 +8,7 @@ const { sha256 } = require('../src/utils/ids');
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Login SA', email: 'admin@login.mx', mode: 'web' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('rutas protegidas exigen sesión y el cliente no puede declarar su identidad', async () => {
   const anon = app.client();
@@ -77,7 +77,7 @@ test('expiración por inactividad y absoluta; la actividad renueva la inactivida
   own.clock.advance(5 * 24 * 60 * 60_000); assert.equal((await keep.get('/api/session')).body.code, 'SESSION_EXPIRED');
   const idle = own.client(); await idle.post('/api/auth/login', { email: 'admin@tiempo.mx', password: PASSWORD, keepSession: true });
   own.clock.advance(13 * 60 * 60_000); assert.equal((await idle.get('/api/session')).body.code, 'SESSION_EXPIRED', 'con "mantener sesión" sigue aplicando el límite de inactividad de 12 h');
-  await own.stop(); own.cleanup();
+  await own.stop(); await own.cleanup();
 });
 
 test('listar y revocar sesiones propias (otro navegador)', async () => {
@@ -120,7 +120,7 @@ test('perfil: nombre/teléfono libres; el correo exige la contraseña y no puede
 test('2FA TOTP: activar, exigir código en el login, intentos limitados y desactivar', async () => {
   const u = await createUser(app, admin, { email: 'mfa@login.mx' });
   const setup = (await u.client.post('/api/auth/mfa/setup')).body; assert.match(setup.secret, /^[A-Z2-7]{32}$/); assert.match(setup.otpauthUrl, /^otpauth:\/\/totp\//);
-  const raw = app.rt.store.conn.prepare("SELECT totp_secret_enc FROM users WHERE email='mfa@login.mx'").get().totp_secret_enc;
+  const raw = (await app.rt.store.conn.prepare("SELECT totp_secret_enc FROM users WHERE email='mfa@login.mx'").get()).totp_secret_enc;
   assert.ok(!raw.includes(setup.secret)); assert.match(raw, /^v1\./);                                // cifrado en reposo
   assert.equal((await u.client.post('/api/auth/mfa/confirm', { code: '000000' })).body.code, 'MFA_INVALID');
   assert.equal((await u.client.post('/api/auth/mfa/confirm', { code: totp(setup.secret, app.clock()) })).status, 200);
@@ -153,16 +153,16 @@ test('TOTP cumple los vectores de RFC 6238 (SHA-1)', () => {
 
 test('las sesiones guardan solo el hash del token', async () => {
   const c = app.client(); await c.post('/api/auth/login', { email: 'admin@login.mx', password: PASSWORD });
-  const row = app.rt.store.conn.prepare('SELECT token_hash FROM sessions WHERE token_hash=?').get(sha256(c.token));
-  assert.ok(row); assert.equal(app.rt.store.conn.prepare('SELECT 1 FROM sessions WHERE token_hash=?').get(c.token), undefined);
-  assert.equal(app.rt.store.conn.prepare("SELECT password_hash h FROM users WHERE email='admin@login.mx'").get().h.startsWith('$2'), true);   // bcrypt
+  const row = (await app.rt.store.conn.prepare('SELECT token_hash FROM sessions WHERE token_hash=?').get(sha256(c.token)));
+  assert.ok(row); assert.equal((await app.rt.store.conn.prepare('SELECT 1 FROM sessions WHERE token_hash=?').get(c.token)), undefined);
+  assert.equal((await app.rt.store.conn.prepare("SELECT password_hash h FROM users WHERE email='admin@login.mx'").get()).h.startsWith('$2'), true);   // bcrypt
 });
 
 test('foto de perfil: se guarda en disco (no en SQLite), solo imágenes reales y se sirve con sesión', async () => {
   const u = await createUser(app, admin, { email: 'foto@login.mx' });
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
   let r = await u.client.request('POST', '/api/me/avatar', png, { raw: true, headers: { 'Content-Type': 'image/png' } }); assert.equal(r.status, 200);
-  const stored = app.rt.store.conn.prepare("SELECT avatar_path FROM users WHERE email='foto@login.mx'").get().avatar_path; assert.match(stored, /^avatars\/.+\.png$/);
+  const stored = (await app.rt.store.conn.prepare("SELECT avatar_path FROM users WHERE email='foto@login.mx'").get()).avatar_path; assert.match(stored, /^avatars\/.+\.png$/);
   const got = await fetch(app.baseUrl + '/api/me/avatar', { headers: { Authorization: `Bearer ${u.client.token}` } }); assert.equal(got.headers.get('content-type'), 'image/png'); assert.deepEqual(Buffer.from(await got.arrayBuffer()), png);
   assert.equal((await fetch(app.baseUrl + '/api/me/avatar')).status, 401);
   r = await u.client.request('POST', '/api/me/avatar', Buffer.from('<script>alert(1)</script>'), { raw: true, headers: { 'Content-Type': 'image/png' } }); assert.equal(r.status, 422);
@@ -176,7 +176,7 @@ test('las consultas en segundo plano (X-EnRuta-Background) NO renuevan la inacti
   const r = await c.get('/api/session', { headers: { 'X-EnRuta-Background': '1' } }); assert.equal(r.status, 401); assert.equal(r.body.code, 'SESSION_EXPIRED', 'el sondeo no mantuvo viva la sesión inactiva');
   const d = own.client(); await d.post('/api/auth/login', { email: 'a@fondo.mx', password: PASSWORD }); await d.post('/api/auth/logout');
   assert.equal((await d.get('/api/session', { headers: { 'X-EnRuta-Background': '1' } })).body.code, 'SESSION_REVOKED');
-  await own.stop(); own.cleanup();
+  await own.stop(); await own.cleanup();
 });
 
 test('eventos de seguridad propios y baja de la foto de perfil', async () => {

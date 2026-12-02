@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const cors = require('cors');
-const { openConnection, migrate, Store } = require('./db/sqlite');
+const { openConnection, migrate, Store } = require('./db/postgres');
 const createRepositories = require('./repositories');
 const { createQueue } = require('./queue/queue');
 const { createRfcAdapter } = require('./adapters/rfc');
@@ -28,11 +28,11 @@ const createRoutes = require('./routes');
 
 /**
  * Compone toda la aplicación (BD, cola, adaptadores, servicios, Express) sin abrir el puerto.
- * Las pruebas la usan con DB_PATH=':memory:' y un directorio de storage temporal.
+ * Las pruebas la usan con un esquema de PostgreSQL propio (DB_SCHEMA) y un directorio de storage temporal.
  */
 async function createRuntime(config, { clock = () => Date.now(), logger = console, fetchImpl } = {}) {
-  const conn = openConnection(config.dbPath);
-  migrate(conn);
+  const conn = await openConnection({ url: config.databaseUrl, schema: config.dbSchema, logger });
+  try { await migrate(conn); } catch (e) { await conn.close(); throw e; }
   const store = new Store(conn, createRepositories);
   await store.tx((r) => r.permissions.sync(CATALOG));
 
@@ -74,6 +74,6 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use(http.errorHandler(logger));
 
   return { app, config, store, queue, services, adapters, files, clock, bus,
-    async close() { tracking.stopAll(); bus.closeAll(); await queue.stop(); store.close(); } };
+    async close() { tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
 }
 module.exports = { createRuntime };

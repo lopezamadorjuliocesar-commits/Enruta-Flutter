@@ -3,9 +3,9 @@
 CREATE TABLE config_versions (
   id           TEXT PRIMARY KEY,
   company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  version      INTEGER,
+  version      BIGINT,
   status       TEXT NOT NULL CHECK (status IN ('DRAFT','PUBLISHED','SUPERSEDED')),
-  payload      TEXT NOT NULL CHECK (json_valid(payload)),
+  payload      TEXT NOT NULL CHECK (pg_input_is_valid(payload, 'jsonb')),
   note         TEXT,
   published_by TEXT,
   published_at TEXT,
@@ -18,7 +18,7 @@ CREATE UNIQUE INDEX config_version_uq ON config_versions (company_id, version) W
 CREATE TABLE config_acks (
   company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   device_id  TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  version    INTEGER NOT NULL,
+  version    BIGINT NOT NULL,
   acked_at   TEXT NOT NULL,
   PRIMARY KEY (device_id, version)
 );

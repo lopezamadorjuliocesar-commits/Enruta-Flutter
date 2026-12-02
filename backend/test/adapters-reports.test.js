@@ -7,7 +7,7 @@ const { setupField } = require('./field');
 
 let app;
 test.before(async () => { app = await startApp({ queueMaxAttempts: 2 }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const IDS = ['A1B2C-1234-4234-8234-123456789AB', 'A1B2D-1234-4234-8234-123456789AB', 'A1B2E-1234-4234-8234-123456789AB', 'A1B2F-1234-4234-8234-123456789AB'];
 const cp = (folio, i) => { const id = `CCC${IDS[i]}C`; return { folio, idCcp: id, data: { tipo: 'T' }, xml: `<?xml version="1.0"?><cfdi:Comprobante><cartaporte31:CartaPorte Version="3.1" IdCCP="${id}"/></cfdi:Comprobante>` }; };

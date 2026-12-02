@@ -7,7 +7,7 @@ const { setupField } = require('./field');
 
 let app;
 test.before(async () => { app = await startApp(); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const pos = (f, i, over = {}) => ({ lat: f.coords[i][0], lng: f.coords[i][1], accuracy: 8, speed: 5, recordedAt: new Date(app.clock()).toISOString(), ...over });
 const send = (f, positions) => f.call('POST', '/api/mobile/v1/positions', { routeId: f.route.id, positions }, { key: null });
@@ -47,9 +47,9 @@ test('SIMULADOR explícito: posiciones SIMULATED recorren la ruta, se distinguen
   await send(f, [pos(f, 0, { recordedAt: new Date(app.clock() + 1000).toISOString() })]); assert.equal(mine(await live(f), f).source, 'REAL', 'la posición más reciente manda y conserva su origen');
   const h = (await a.get(`/api/tracking/routes/${f.route.id}/history`)).body.points; assert.ok(h.some((p) => p.source === 'SIMULATED') && h.some((p) => p.source === 'REAL'));
   for (let i = 0; i < 400; i++) { app.clock.advance(5000); if (!(await app.rt.services.tracking.tick(f.route.id))) break; }
-  assert.deepEqual((await live(f)).simulationsRunning, [], 'al llegar al final la simulación termina'); assert.equal(app.rt.store.conn.prepare('SELECT status FROM simulations WHERE route_id=?').get(f.route.id).status, 'DONE');
+  assert.deepEqual((await live(f)).simulationsRunning, [], 'al llegar al final la simulación termina'); assert.equal((await app.rt.store.conn.prepare('SELECT status FROM simulations WHERE route_id=?').get(f.route.id)).status, 'DONE');
   await a.post(url, {}); assert.equal((await a.delete(url)).body.status, 'STOPPED'); assert.deepEqual((await live(f)).simulationsRunning, []);
-  await a.post(url, {}); await app.rt.services.tracking.resetSimulations(); assert.equal(app.rt.store.conn.prepare('SELECT status FROM simulations WHERE route_id=?').get(f.route.id).status, 'STOPPED', 'al arrancar, ninguna simulación queda activa');
+  await a.post(url, {}); await app.rt.services.tracking.resetSimulations(); assert.equal((await app.rt.store.conn.prepare('SELECT status FROM simulations WHERE route_id=?').get(f.route.id)).status, 'STOPPED', 'al arrancar, ninguna simulación queda activa');
   assert.ok((await a.get('/api/audit?action=simulation.')).body.length >= 3);
 });
 

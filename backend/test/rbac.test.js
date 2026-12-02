@@ -10,7 +10,7 @@ test.before(async () => {
   app = await startApp(); admin = await registerCompany(app, { name: 'Permisos SA', email: 'admin@permisos.mx' });
   for (const role of ['Supervisor', 'Repartidor', 'Preventista']) team[role] = await createUser(app, admin, { email: `${role.toLowerCase()}@permisos.mx`, role });
 });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const status = async (c, method, url, body) => (await c.request(method, url, body)).status;
 

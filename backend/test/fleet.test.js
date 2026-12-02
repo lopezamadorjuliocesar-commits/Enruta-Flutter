@@ -7,7 +7,7 @@ const { sha256 } = require('../src/utils/ids');
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Flota SA', email: 'admin@flota.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 const link = (body) => fetch(app.baseUrl + '/api/mobile/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));   // sin cookies ni X-EnRuta-Client, como la app móvil
 
 test('CRUD de conductores, vehículos y dispositivos con unicidad y referencias', async () => {
@@ -42,7 +42,7 @@ test('QR para un dispositivo registrado: un solo uso, invalida el anterior y ent
   const ok = await link({ token: q2.token, model: 'Pixel 8', os: 'Android', osVersion: '15', fcmToken: 'fcm-1' }); assert.equal(ok.status, 200); assert.equal(ok.body.device.alias, 'Con QR'); assert.ok(ok.body.deviceToken);
   assert.equal((await link({ token: q2.token })).status, 410, 'segundo uso');
   const now = (await admin.client.get(`/api/devices/${d.id}`)).body; assert.equal(now.reported_model, 'Pixel 8'); assert.ok(now.linked_at);
-  assert.ok(app.rt.store.conn.prepare('SELECT 1 FROM device_sessions WHERE token_hash=?').get(sha256(ok.body.deviceToken))); assert.equal(app.rt.store.conn.prepare('SELECT 1 FROM device_sessions WHERE token_hash=?').get(ok.body.deviceToken), undefined);
+  assert.ok((await app.rt.store.conn.prepare('SELECT 1 FROM device_sessions WHERE token_hash=?').get(sha256(ok.body.deviceToken)))); assert.equal((await app.rt.store.conn.prepare('SELECT 1 FROM device_sessions WHERE token_hash=?').get(ok.body.deviceToken)), undefined);
   assert.equal((await link({ token: 'inventado' })).status, 401); assert.equal((await link({})).status, 400);
 });
 
@@ -68,5 +68,5 @@ test('QR caducado y dispositivo robado', async () => {
 test('el panel de red advierte cuando las URLs públicas apuntan a localhost', async () => {
   const n = (await app.client().get('/api/system/network')).body; assert.equal(n.isLoopback, true); assert.match(n.warning, /localhost/);
   const lan = await startApp({ publicWebUrl: 'http://192.168.1.50:4200', publicApiUrl: 'http://192.168.1.50:3000' });
-  const m = (await lan.client().get('/api/system/network')).body; assert.equal(m.isLoopback, false); assert.equal(m.warning, null); await lan.stop(); lan.cleanup();
+  const m = (await lan.client().get('/api/system/network')).body; assert.equal(m.isLoopback, false); assert.equal(m.warning, null); await lan.stop(); await lan.cleanup();
 });

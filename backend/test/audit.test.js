@@ -5,7 +5,7 @@ const { startApp, registerCompany, createUser } = require('./helpers');
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Bitácora SA', email: 'admin@bitacora.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('las acciones relevantes quedan en la bitácora persistente con actor, entidad y hora del servidor', async () => {
   const u = await createUser(app, admin, { email: 'u@bitacora.mx' });
@@ -27,10 +27,10 @@ test('filtros por acción, actor y rango; paginación', async () => {
 
 test('es de solo agregar (triggers) y la cadena de hashes detecta manipulación', async () => {
   const conn = app.rt.store.conn;
-  assert.throws(() => conn.prepare("UPDATE audit_log SET action='x'").run(), /solo agregar/); assert.throws(() => conn.prepare('DELETE FROM audit_log').run(), /solo agregar/);
+  await assert.rejects(conn.prepare("UPDATE audit_log SET action='x'").run(), /solo agregar/); await assert.rejects(conn.prepare('DELETE FROM audit_log').run(), /solo agregar/);
   assert.deepEqual((await admin.client.get('/api/audit/verify')).body, { ok: true });
-  conn.exec('DROP TRIGGER audit_log_no_update');                                  // un atacante con acceso a la BD…
-  conn.prepare("UPDATE audit_log SET actor_name='Otro' WHERE id=(SELECT MIN(id) FROM audit_log WHERE company_id=?)").run(admin.company.id);
+  await conn.exec('DROP TRIGGER audit_log_no_update ON audit_log');                                  // un atacante con acceso a la BD…
+  await conn.prepare("UPDATE audit_log SET actor_name='Otro' WHERE id=(SELECT MIN(id) FROM audit_log WHERE company_id=?)").run(admin.company.id);
   const v = (await admin.client.get('/api/audit/verify')).body; assert.equal(v.ok, false); assert.ok(v.brokenAt > 0);   // …queda en evidencia
 });
 

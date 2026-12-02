@@ -5,7 +5,7 @@ const { startApp, registerCompany, createUser } = require('./helpers');
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Importa SA', email: 'admin@importa.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('importar clientes: crea, omite o actualiza según el modo y reporta filas inválidas', async () => {
   const records = [{ name: 'Cliente 1', code: 'C-1', address: 'Calle 1', lat: 19.5, lng: -96.9 }, { name: 'Cliente 2', phone: '228' }, { name: '' }, { name: 'Cliente 3', lat: 19 }, { name: 'Cliente 4', lat: 200, lng: 0 }];

@@ -3,11 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { startApp, registerCompany, createUser, PASSWORD } = require('./helpers');
+const { startApp, registerCompany, createUser, PASSWORD, testSchema } = require('./helpers');
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Recupera SA', email: 'admin@recupera.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 const NEW = 'Otra-Clave-789';
 const tokenFrom = (msg) => new URL(msg.text.match(/https?:\/\/\S+/)[0]).searchParams.get('token');
@@ -85,19 +85,19 @@ test('restablecer limpia el bloqueo por intentos fallidos', async () => {
 });
 
 test('el token sobrevive a un reinicio del backend y sigue siendo de un solo uso (antes vivía en memoria)', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enruta-rec-')); const dbPath = path.join(dir, 'r.sqlite');
-  let a = await startApp({ dbPath }); await registerCompany(a, { name: 'Reinicio SA', email: 'x@reinicio.mx' });
+  const dbSchema = testSchema('rec');
+  let a = await startApp({ dbSchema }); await registerCompany(a, { name: 'Reinicio SA', email: 'x@reinicio.mx' });
   await a.client().post('/api/auth/forgot-password', { email: 'x@reinicio.mx' }); await a.rt.queue.idle();
   const token = tokenFrom((await a.client().get('/api/dev/mailbox')).body.messages[0]);
   assert.equal((await a.client().post('/api/auth/reset-password', { token, newPassword: NEW })).status, 200);
-  await a.stop(); a = await startApp({ dbPath });
+  await a.stop(); a = await startApp({ dbSchema });
   const r = await a.client().post('/api/auth/reset-password', { token, newPassword: 'Tercera-Clave-1' }); assert.equal(r.status, 410, 'el token usado sigue invalidado tras reiniciar');
   assert.equal((await a.client().post('/api/auth/login', { email: 'x@reinicio.mx', password: NEW })).status, 200);
-  await a.stop(); a.cleanup(); fs.rmSync(dir, { recursive: true, force: true });
+  await a.stop(); await a.cleanup();
 });
 
 test('con MAIL_MODE=smtp la bandeja de desarrollo NO existe', async () => {
   const s = await startApp({ mailMode: 'smtp' });
   assert.equal((await s.client().get('/api/dev/mailbox')).status, 401);           // cae en la zona autenticada: la ruta no está registrada
-  assert.equal(s.rt.adapters.mail.mode, 'smtp'); await s.stop(); s.cleanup();
+  assert.equal(s.rt.adapters.mail.mode, 'smtp'); await s.stop(); await s.cleanup();
 });

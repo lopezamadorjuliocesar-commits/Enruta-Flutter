@@ -11,7 +11,7 @@ const body = (over = {}) => ({ folio: 'CP-1', idCcp: IDCCP, data: { tipo: 'T' },
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Fiscal SA', email: 'admin@fiscal.mx' }); });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 test('Carta Porte se timbra en la cola local y en modo local queda "Simulado": sin UUID fiscal ni timbre', async () => {
   const r = await admin.client.post('/api/fiscal/carta-porte', body()); assert.equal(r.status, 202); assert.equal(r.body.queued, true);

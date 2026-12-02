@@ -16,7 +16,7 @@ test.before(async () => {
   route = (await admin.client.post('/api/routes', { name: 'Ruta móvil', day: 'Lunes', operatorId: rep.user.id })).body;
   route = (await admin.client.put(`/api/routes/${route.id}/stops`, { revision: route.revision, clientIds: [c1.id, c2.id] })).body;
 });
-test.after(async () => { await app.stop(); app.cleanup(); });
+test.after(async () => { await app.stop(); await app.cleanup(); });
 
 async function linkedDevice(over = {}) {
   const q = (await admin.client.post('/api/devices/link-qr')).body;

@@ -6,7 +6,7 @@ const { startApp, registerCompany, createUser, openStream, PASSWORD } = require(
 
 let app; let admin;
 test.before(async () => { app = await startApp(); admin = await registerCompany(app, { name: 'Vivo SA', email: 'admin@vivo.mx' }); });
-test.after(async () => { app.rt.bus.closeAll(); await app.stop(); app.cleanup(); });
+test.after(async () => { app.rt.bus.closeAll(); await app.stop(); await app.cleanup(); });
 const link = (body) => fetch(app.baseUrl + '/api/mobile/v1/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 
 test('el panel recibe la confirmación del QR en el instante en que el móvil lo escanea', async () => {
