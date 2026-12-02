@@ -49,6 +49,7 @@ module.exports = function systemRepos(conn) {
       async add(n) {
         const row = { id: uuid(), centerId: null, detail: null, createdAt: iso(), ...n };
         (await run('INSERT INTO notifications (id,company_id,center_id,category,title,detail,created_at) VALUES (@id,@companyId,@centerId,@category,@title,@detail,@createdAt)', row));
+        conn.emitted?.push({ kind: 'notification', row });   // se replica en Firestore después del COMMIT
         return row.id;
       },
       async list(companyId, { category, centerIds, limit = 100 } = {}) {

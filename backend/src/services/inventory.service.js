@@ -16,7 +16,7 @@ function createInventoryService({ store, clock, queue, config }) {
     const id = requested || ctx.centerId; if (!id) throw unprocessable('Selecciona un centro para ver su inventario.', 'CENTER_REQUIRED');
     if (!ctx.accessibleCenterIds.includes(id)) throw notFound('Centro no encontrado.'); return id;
   }
-  const orderDto = async (r, o) => ({ id: o.id, clientId: o.client_id, clientName: o.client_name, status: o.status, notes: o.notes, createdAt: o.created_at, lines: (await r.orders.lines(o.id)).map((l) => ({ productId: l.product_id, product: l.product_name, sku: l.sku, unit: l.unit, qty: l.qty, qtyDelivered: l.qty_delivered })) });
+  const orderDto = async (r, o) => ({ id: o.id, clientId: o.client_id, clientName: o.client_name, status: o.status, origin: o.origin ?? 'STAFF', notes: o.notes, createdAt: o.created_at, lines: (await r.orders.lines(o.id)).map((l) => ({ productId: l.product_id, product: l.product_name, sku: l.sku, unit: l.unit, qty: l.qty, qtyDelivered: l.qty_delivered })) });
   const assetDto = (a) => ({ id: a.id, code: a.code, kind: a.kind, description: a.description, status: a.status, centerId: a.center_id, clientId: a.client_id, clientName: a.client_name ?? null });
 
   return {

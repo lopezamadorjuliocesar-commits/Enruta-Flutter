@@ -1,5 +1,6 @@
 import { ValidateFormDirective } from './core/validate-form.directive';
-import { ChangeDetectionStrategy, Component, HostListener, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, effect, inject, signal } from '@angular/core';
+import { SessionStore } from './core/session/session.store';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { FormsModule } from '@angular/forms';
@@ -51,15 +52,19 @@ export class AppComponent {
   /** Ruta activa de recuperación de contraseña ('forgot-password' | 'reset-password') o ''. */
   routedAuth = '';
   /** `/repartidor/**`: vista móvil a pantalla completa, sin el marco del panel. */
-  readonly driverMode = signal(typeof location !== 'undefined' && location.pathname.startsWith('/repartidor'));
+  readonly driverMode = signal(typeof location !== 'undefined' && /^\/(repartidor|negocio)(\/|$)/.test(location.pathname));
+  private readonly session = inject(SessionStore);
 
   constructor() {
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd)).subscribe((e) => {
       const path = e.urlAfterRedirects.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '');
-      this.driverMode.set(path === 'repartidor' || path.startsWith('repartidor/'));
+      // `/repartidor/**` y `/negocio/**` son vistas móviles a pantalla completa, sin el marco del panel.
+      this.driverMode.set(/^(repartidor|negocio)(\/|$)/.test(path));
       this.routedAuth = path === 'forgot-password' || path === 'reset-password' ? path : path === 'dev/correo' ? 'dev-mailbox' : '';
       if (path === 'login' && !this.state.authenticated) this.state.authView = 'login';
     });
+    // Un usuario del rol «Negocio» que entra por el login del panel va directo a su portal.
+    effect(() => { const info = this.session.info(); if (info?.permissions.includes('portal.use') && !this.driverMode()) void this.router.navigateByUrl('/negocio'); });
   }
   /** Escape cierra el diálogo que está encima, igual que un clic en su fondo (todos los diálogos se cierran así). */
   @HostListener('document:keydown.escape')

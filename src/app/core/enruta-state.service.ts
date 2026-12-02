@@ -727,7 +727,7 @@ export class EnrutaState {
   opsLoading = false;
 
   private clientRecord(c: ClientDto): SimpleRecord {
-    return { id: this.stableId(c.id), uid: c.id, name: c.name, detail: c.address ?? '', status: c.status === 'ACTIVE' ? 'Activo' : 'Inactivo', phone: c.phone ?? undefined, code: c.code ?? undefined, lat: c.lat ?? undefined, lng: c.lng ?? undefined };
+    return { id: this.stableId(c.id), uid: c.id, name: c.name, detail: c.address ?? '', status: c.status === 'ACTIVE' ? 'Activo' : (c.status as string) === 'PENDING' ? 'Pendiente de aprobación' : 'Inactivo', phone: c.phone ?? undefined, code: c.code ?? undefined, lat: c.lat ?? undefined, lng: c.lng ?? undefined };
   }
   private productRecord(p: ProductDto): SimpleRecord {
     return { id: this.stableId(p.id), uid: p.id, name: p.name, detail: p.description ?? '', status: p.status === 'ACTIVE' ? 'Activo' : 'Inactivo', code: p.sku, category: p.category ?? undefined, price: p.price ?? undefined };

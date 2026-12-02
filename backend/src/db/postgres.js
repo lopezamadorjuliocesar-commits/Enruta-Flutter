@@ -136,7 +136,11 @@ class Mutex {
 class Store {
   constructor(conn, createRepositories) {
     this.conn = conn; this.mutex = new Mutex(); this.createRepositories = createRepositories; this.closed = false;
+    /** Observadores de lo que se confirmó en una transacción (p. ej. alertas que se replican en Firestore). */
+    this.commitListeners = new Set();
   }
+  /** fn(events) se llama tras cada COMMIT con lo que los repositorios anotaron en conn.emitted; devuelve la baja. */
+  onCommit(fn) { this.commitListeners.add(fn); return () => this.commitListeners.delete(fn); }
   async read(fn) {
     const release = await this.mutex.acquire();
     try { return await fn(this.createRepositories(this.conn)); } finally { release(); }
@@ -145,11 +149,14 @@ class Store {
     const release = await this.mutex.acquire();
     try {
       await this.conn.exec('BEGIN');
+      this.conn.emitted = [];
       try {
         const out = await fn(this.createRepositories(this.conn));
         await this.conn.exec('COMMIT');
+        const emitted = this.conn.emitted; this.conn.emitted = null;
+        if (emitted.length) for (const l of this.commitListeners) { try { l(emitted); } catch { /* un observador no rompe la transacción */ } }
         return out;
-      } catch (e) { try { await this.conn.exec('ROLLBACK'); } catch { /* ya cerrada */ } throw e; }
+      } catch (e) { this.conn.emitted = null; try { await this.conn.exec('ROLLBACK'); } catch { /* ya cerrada */ } throw e; }
     } finally { release(); }
   }
   async close() {

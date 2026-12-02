@@ -17,9 +17,14 @@ const CATALOG = [
   ['Administración', 'centers.manage', 'Administrar centros y zonas'], ['Administración', 'centers.all', 'Acceder a todos los centros'],
   ['Administración', 'config.manage', 'Editar configuración'], ['Administración', 'config.publish', 'Publicar configuración'],
   ['Administración', 'devices.manage', 'Administrar dispositivos'], ['Administración', 'fiscal.manage', 'Emitir Carta Porte'],
+  ['Portal de negocios', 'portal.use', 'Usar el portal de negocio: pedir, ver pedidos y entregas, Mi cuenta'],
 ].map(([group, code, label]) => ({ group, code, label }));
 
-const ALL = CATALOG.map((p) => p.code);
+// portal.use es exclusivo del rol «Negocio» (un cliente con acceso web): ningún rol del personal lo recibe.
+const PORTAL = ['portal.use'];
+const ALL = CATALOG.map((p) => p.code).filter((c) => !PORTAL.includes(c));
+/** Rol de sistema de los negocios; se crea por empresa la primera vez que hace falta (ver portal.service). */
+const PORTAL_ROLE = { name: 'Negocio', description: 'Cliente con acceso al portal web: pide, consulta sus entregas y actualiza sus datos.', maxDiscountBp: 0, permissions: PORTAL };
 const FIELD = ['deliveries.execute', 'payments.collect', 'discounts.apply', 'routes.read', 'clients.read', 'catalog.read', 'prices.read'];
 
 // Roles de sistema (DT-21): editables, no eliminables.
@@ -31,4 +36,4 @@ const SYSTEM_ROLES = [
   { name: 'Preventista', description: 'Toma pedidos de preventa y visita clientes.', maxDiscountBp: 500, permissions: [...FIELD, 'clients.write', 'orders.manage'] },
 ];
 
-module.exports = { CATALOG, ALL, SYSTEM_ROLES };
+module.exports = { CATALOG, ALL, SYSTEM_ROLES, PORTAL, PORTAL_ROLE };

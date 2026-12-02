@@ -80,12 +80,18 @@ module.exports = function commerceRepos(conn) {
       },
       async get(companyId, id) { return (await get('SELECT o.*, c.name AS client_name FROM orders o JOIN clients c ON c.id=o.client_id WHERE o.company_id=? AND o.id=?', companyId, id)); },
       async create(o, lines) {
-        const t = iso(); (await run('INSERT INTO orders (id,company_id,center_id,client_id,status,notes,created_by,created_at,updated_at) VALUES (@id,@companyId,@centerId,@clientId,\'OPEN\',@notes,@createdBy,@t,@t)', { notes: null, createdBy: null, ...o, t }));
+        const t = iso(); (await run('INSERT INTO orders (id,company_id,center_id,client_id,status,notes,origin,created_by,created_at,updated_at) VALUES (@id,@companyId,@centerId,@clientId,\'OPEN\',@notes,@origin,@createdBy,@t,@t)', { notes: null, createdBy: null, origin: 'STAFF', ...o, t }));
         const ins = conn.prepare('INSERT INTO order_lines (order_id,product_id,qty) VALUES (?,?,?)'); for (const l of lines) (await ins.run(o.id, l.productId, l.qty));
         return (await get('SELECT * FROM orders WHERE id=?', o.id));
       },
       async lines(orderId) { return (await all('SELECT l.*, p.name AS product_name, p.sku, p.unit FROM order_lines l JOIN products p ON p.id=l.product_id WHERE l.order_id=? ORDER BY lower(p.name)', orderId)); },
       async setStatus(id, status) { (await run('UPDATE orders SET status=?, updated_at=? WHERE id=?', status, iso(), id)); },
+      /** «Pedir más» sobre el pedido abierto: suma cantidades a las líneas existentes o agrega productos nuevos. */
+      async addLines(orderId, lines, notes) {
+        for (const l of lines) (await run('INSERT INTO order_lines (order_id,product_id,qty) VALUES (?,?,?) ON CONFLICT (order_id,product_id) DO UPDATE SET qty=order_lines.qty+excluded.qty', orderId, l.productId, l.qty));
+        (await run('UPDATE orders SET notes=COALESCE(?, notes), updated_at=? WHERE id=?', notes ?? null, iso(), orderId));
+      },
+      async listForClient(companyId, clientId, limit = 50) { return (await all('SELECT o.*, c.name AS client_name FROM orders o JOIN clients c ON c.id=o.client_id WHERE o.company_id=? AND o.client_id=? ORDER BY o.created_at DESC LIMIT ?', companyId, clientId, limit)); },
       async openForClient(companyId, clientId) { return (await get("SELECT * FROM orders WHERE company_id=? AND client_id=? AND status='OPEN' ORDER BY created_at LIMIT 1", companyId, clientId)); },
       async setDeliveredVisit(id, visitId) { (await run('UPDATE orders SET delivered_visit_id=? WHERE id=?', visitId, id)); },
       async setDelivered(orderId, productId, qty) { (await run('UPDATE order_lines SET qty_delivered=? WHERE order_id=? AND product_id=?', qty, orderId, productId)); },

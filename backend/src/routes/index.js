@@ -58,6 +58,8 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     await deliverSession(req, res, out);
   }));
   router.post('/auth/mfa/verify', limiter(config.loginIpMax, 15 * 60_000, 'LOGIN_RATE_LIMITED'), wrap(async (req, res) => deliverSession(req, res, await auth.verifyMfa(req.body || {}, meta(req)))));
+  // Portal de negocios: registro público (queda pendiente de aprobación).
+  router.post('/portal/register', limiter(5, 15 * 60_000), wrap(async (req, res) => res.status(201).json(await services.portal.register(req.body || {}))));
   router.post('/auth/forgot-password', limiter(5, 15 * 60_000), wrap(async (req, res) => res.json(await auth.forgotPassword(req.body || {}, meta(req)))));
   router.get('/auth/reset-password/validate', limiter(60, 15 * 60_000), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); const r = await auth.validateResetToken(req.query.token); res.status(r.valid ? 200 : (r.reason === 'EXPIRED' || r.reason === 'USED' ? 410 : 400)).json(r); }));
   router.post('/auth/reset-password', limiter(10, 15 * 60_000), wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); res.json(await auth.resetPassword(req.body || {}, meta(req))); }));
@@ -289,6 +291,19 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.get('/inventory/movements', need('inventory.read'), wrap(async (req, res) => res.json(await inventory.movements(req.ctx, req.query))));
   router.get('/routes/:id/load', need('inventory.read'), wrap(async (req, res) => res.json(await inventory.routeLoad(req.ctx, req.params.id))));
   router.post('/routes/:id/load', need('inventory.manage'), wrap(async (req, res) => res.status(201).json(await inventory.loadRoute(req.ctx, req.params.id, req.body || {}))));
+  // ---------------- portal de negocios ----------------
+  router.get('/portal/pending', need('clients.write'), wrap(async (req, res) => res.json(await services.portal.pending(req.ctx))));
+  router.post('/clients/:id/portal/approve', need('clients.write'), wrap(async (req, res) => res.json(await services.portal.decide(req.ctx, req.params.id, { approve: true }))));
+  router.post('/clients/:id/portal/reject', need('clients.write'), wrap(async (req, res) => res.json(await services.portal.decide(req.ctx, req.params.id, { approve: false, reason: req.body?.reason }))));
+  router.post('/clients/:id/portal/access', need('clients.write'), wrap(async (req, res) => res.status(201).json(await services.portal.grantAccess(req.ctx, req.params.id, req.body || {}))));
+  router.get('/portal/me', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.me(req.ctx))));
+  router.put('/portal/me', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.updateMe(req.ctx, req.body || {}))));
+  router.get('/portal/catalog', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.catalog(req.ctx))));
+  router.get('/portal/orders', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.orders(req.ctx))));
+  router.post('/portal/orders', need('portal.use'), idempotency, wrap(async (req, res) => res.status(201).json(await services.portal.order(req.ctx, req.body || {}))));
+  router.post('/portal/orders/:id/cancel', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.cancelOrder(req.ctx, req.params.id))));
+  router.get('/portal/deliveries', need('portal.use'), wrap(async (req, res) => res.json(await services.portal.deliveries(req.ctx))));
+
   router.get('/orders', needAny('orders.manage', 'inventory.read'), wrap(async (req, res) => res.json(await inventory.orders(req.ctx, req.query))));
   router.post('/orders', need('orders.manage'), wrap(async (req, res) => res.status(201).json(await inventory.createOrder(req.ctx, req.body || {}))));
   router.post('/orders/:id/cancel', need('orders.manage'), wrap(async (req, res) => res.json(await inventory.cancelOrder(req.ctx, req.params.id))));

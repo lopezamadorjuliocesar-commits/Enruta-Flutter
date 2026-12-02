@@ -37,7 +37,7 @@ module.exports = function catalogRepos(conn) {
       },
       async delete(companyId, id) { return (await run('DELETE FROM clients WHERE company_id=? AND id=?', companyId, id)).changes; },
       async findForImport(companyId, centerId, code, name) { return (code && (await get('SELECT * FROM clients WHERE company_id=? AND upper(code)=upper(?)', companyId, code))) || (await get('SELECT * FROM clients WHERE company_id=? AND center_id=? AND lower(name)=lower(?)', companyId, centerId, name)); },
-      async update(companyId, id, data) { return patch('clients', { company_id: companyId, id }, data, ['center_id', 'zone_id', 'code', 'name', 'rfc', 'address', 'lat', 'lng', 'phone', 'status']); },
+      async update(companyId, id, data) { return patch('clients', { company_id: companyId, id }, data, ['center_id', 'zone_id', 'code', 'name', 'rfc', 'address', 'lat', 'lng', 'phone', 'status', 'contact_name', 'email', 'self_registered']); },
     },
     products: {
       async list(companyId, { search, status } = {}) {

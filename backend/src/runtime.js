@@ -22,6 +22,7 @@ const { createInventoryService } = require('./services/inventory.service');
 const { createReportsService } = require('./services/reports.service');
 const { createIntegrations } = require('./services/integrations');
 const { createSettlementsService } = require('./services/settlements.service');
+const { createPortalService } = require('./services/portal.service');
 const { createFirebase, replicateBusToFirestore, replicateAlert } = require('./integrations/firebase');
 const { CATALOG } = require('./services/permissions');
 const http = require('./middleware/http');
@@ -46,6 +47,8 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const bus = new EventBus({ logger });
   const firebase = createFirebase(config, { logger });
   const untapFirebase = replicateBusToFirestore(bus, firebase);
+  // Toda alerta confirmada en PostgreSQL se copia a Firestore (empresas/{empresa}/alertas/{id}).
+  const offAlerts = firebase.enabled ? store.onCommit((events) => { for (const e of events) if (e.kind === 'notification') void replicateAlert(firebase, e.row); }) : () => {};
   const auth = createAuthService({ config, store, queue, adapters, clock, bus });
   const admin = createAdminService({ store, clock, auth, bus });
   const catalog = createCatalogService({ store, clock });
@@ -59,12 +62,11 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const settlements = createSettlementsService({ store, clock, config: configSvc });
   const routes = createRoutesService({ store, clock, bus, config: configSvc, execution });
   const tracking = createTrackingService({ store, clock, bus, config });
+  const portal = createPortalService({ config, store, clock });
   await tracking.resetSimulations();
   queue.register('SEND_MAIL', async (payload) => { try { await adapters.mail.send(payload); integrations.record('mail', true); } catch (e) { integrations.record('mail', false, e); throw e; } return { scrubPayload: true }; });
   queue.register('NOTIFY', async ({ companyId, centerId = null, category = 'Sistema', title, detail = null }) => {
-    const n = { companyId, centerId, category, title, detail, createdAt: new Date(clock()).toISOString() };
-    const id = await store.tx((r) => r.notifications.add(n));
-    await replicateAlert(firebase, { ...n, id });
+    await store.tx((r) => r.notifications.add({ companyId, centerId, category, title, detail, createdAt: new Date(clock()).toISOString() }));
   });
   queue.register('CARTA_PORTE_STAMP', async (payload, job) => { try { const out = await fiscal.stampJob(payload, job); if (config.pacMode === 'live') integrations.record('pac', true); return out; } catch (e) { if (config.pacMode === 'live') integrations.record('pac', false, e); throw e; } });
   queue.register('STOCK_ALERT', (payload) => inventory.stockAlertJob(payload));
@@ -76,11 +78,11 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use('/api', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', http.csrfGuard);
-  const services = { firebase, reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
+  const services = { firebase, portal, reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: configSvc, execution, tracking, pricing, inventory, settlements };
   app.use('/api', createRoutes({ config, store, queue, services, adapters, files, clock, bus, idempotency: require('./middleware/idempotency')({ store, clock }) }));
   app.use(http.errorHandler(logger));
 
   return { app, config, store, queue, services, adapters, files, clock, bus, firebase,
-    async close() { untapFirebase(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
+    async close() { untapFirebase(); offAlerts(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
 }
 module.exports = { createRuntime };

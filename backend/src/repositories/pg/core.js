@@ -85,6 +85,8 @@ module.exports = function coreRepos(conn) {
     users: {
       async findByEmail(email) { return (await get('SELECT * FROM users WHERE email=?', email)); },
       async getById(id) { return (await get('SELECT * FROM users WHERE id=?', id)); },
+      async findByClient(clientId) { return (await get('SELECT * FROM users WHERE client_id=?', clientId)); },
+      async setClient(id, clientId) { (await run('UPDATE users SET client_id=?, updated_at=? WHERE id=?', clientId, iso(), id)); },
       async get(companyId, id) { return (await get('SELECT * FROM users WHERE company_id=? AND id=?', companyId, id)); },
       async list(companyId) {
         return (await all(`SELECT u.*, r.name AS role_name FROM users u JOIN roles r ON r.id=u.role_id WHERE u.company_id=? ORDER BY lower(u.name)`, companyId));
