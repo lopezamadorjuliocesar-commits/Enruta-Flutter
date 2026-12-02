@@ -2,6 +2,7 @@
 
 ## Requisitos
 - Node.js 22 o superior y npm 10+.
+- PostgreSQL 16: con Docker (`npm run db:up`, usa `docker-compose.yml`) o un servidor propio (ajusta `DATABASE_URL` en `backend/.env`).
 - Chrome/Chromium solo para las pruebas del frontend y el humo E2E.
 - Internet solo para los mosaicos del mapa (Mapbox). Sin Internet el resto funciona.
 
@@ -18,12 +19,17 @@ Una variable vacía (`IDOO_API_KEY=`) cuenta como *no definida*: nunca pisa una 
 
 ## 2. Datos
 
-La base es un archivo SQLite (`backend/data/enruta.sqlite`) y las fotos/evidencias van a disco (`backend/storage/`).
-**Arrancar nunca borra datos**: solo aplica migraciones pendientes.
+La base es **PostgreSQL 16** (`DATABASE_URL`, por defecto `postgresql://enruta:enruta@localhost:5432/enruta`, el mismo usuario que crea `docker-compose.yml`) y las fotos/evidencias van a disco (`backend/storage/`).
+**Arrancar nunca borra datos**: solo aplica migraciones pendientes (`backend/migrations`, con checksum).
+
+```bash
+npm run db:up        # docker compose up -d postgres (volumen enruta_pg: los datos sobreviven a reinicios)
+npm run verificar:bd # comprueba conexión, migraciones, datos y, si está configurado, Firebase
+```
 
 ```bash
 npm run migrate      # opcional: aplica migraciones sin arrancar el servidor
-npm run seed:reset   # REINICIA los datos demo (borra BD y storage). Detén el backend antes.
+npm run seed:reset   # REINICIA los datos demo (borra el esquema de la BD y storage). Detén el backend antes.
 ```
 
 `seed:reset` crea dos empresas ficticias (contraseña de todos: `Demo12345678`):
@@ -83,13 +89,13 @@ Una empresa registrada con validación simulada queda con `fiscal_status=SIMULAT
 
 ## 7. Cola de trabajos
 
-`jobs_queue` (SQLite) con estados `PENDING/RUNNING/SUCCEEDED/DEAD`, reintentos con backoff exponencial (2 s, 4 s… tope 5 min, 5 intentos) y recuperación al reiniciar (un trabajo interrumpido vuelve a `PENDING` cuando vence su lease). Consulta: `GET /api/queue/jobs` (permiso `config.manage`).
+`jobs_queue` (PostgreSQL) con estados `PENDING/RUNNING/SUCCEEDED/DEAD`, reintentos con backoff exponencial (2 s, 4 s… tope 5 min, 5 intentos) y recuperación al reiniciar (un trabajo interrumpido vuelve a `PENDING` cuando vence su lease). Consulta: `GET /api/queue/jobs` (permiso `config.manage`).
 
 ## 8. Pruebas
 
 ```bash
-npm run test:backend                         # 189 pruebas node:test (BD SQLite temporal)
-npm run test:scenarios                       # los 20 escenarios críticos como un solo recorrido (BD en archivo, con reinicio del backend)
+npm run test:backend                         # 208 pruebas node:test (PostgreSQL: cada prueba en su propio esquema; TEST_DATABASE_URL opcional)
+npm run test:scenarios                       # los 20 escenarios críticos como un solo recorrido (esquema propio, con reinicio del backend)
 npm run verify:phase4                        # build + backend + 20 escenarios + Karma, con informe (código 1 si algo falla)
 npm test                                     # Karma (CHROME_BIN=/ruta/a/chrome si no está en el PATH)
 npm run seed:reset && npm run start:backend  # y en otra terminal: npm start
@@ -97,9 +103,23 @@ npm run e2e:phase1                           # humo E2E (Fase 1, 12 pasos) con P
 npm run e2e:phase2                           # humo E2E (Fase 2, 15 pasos: rutas, QR, móvil, tiempo real)
 npm run e2e:phase3b                          # humo E2E (Fase 3 · puntos 11–13, 14 pasos: precios, inventario, módulos, liquidación, indicadores)
 npm run e2e:phase3                           # humo E2E (Fase 3 · puntos 8–10, 17 pasos: formularios, publicación, entrega, cobro, GPS, simulador)
+npm run e2e:portal                           # portal de negocios (7 pasos: registro, aprobación, pedir, pedir más, pedidos, Mi cuenta, redirección)
+npm run e2e:operador                         # datos de operador en Mi perfil y su uso en la Carta Porte (2 pasos)
 ```
 
-### Resultados verificados (Fase 4)
+### Resultados verificados (integración PostgreSQL + Firebase + portal, 2026-12-02)
+| Comprobación | Resultado |
+|---|---|
+| `ng build` producción | sin errores ni advertencias (bundle inicial ≈ 1.0 MB; Firebase y portal en chunks diferidos) |
+| Backend (`test:backend`, PostgreSQL 16) | 208 de 208 |
+| Escenarios críticos (`test:scenarios`) | 20 de 20 |
+| Karma (`npm test`) | 46 correctas, 1 omitida |
+| E2E fases 1 / 2 / 3 / 3b sobre PostgreSQL | 12/12 · 15/15 · 17/17 · 14/14 |
+| E2E portal / operador | 7/7 · 2/2 |
+
+Cada fase E2E se corre sobre datos recién sembrados (`npm run seed:reset` y reinicia el backend): la fase 1 desactiva al repartidor demo.
+
+### Resultados verificados (Fase 4, con SQLite — histórico)
 | Comprobación | Resultado |
 |---|---|
 | `ng build` producción | sin errores ni advertencias (bundle inicial 976 kB) |
@@ -110,9 +130,28 @@ npm run e2e:phase3                           # humo E2E (Fase 3 · puntos 8–10
 
 Los E2E necesitan el stack levantado (`seed:reset`, `npm run start:backend`, `npm start`) y Playwright con un Chromium (`CHROME_BIN` si no está en el PATH). El detalle por escenario está en `ESTADO_IMPLEMENTACION.md` §2. `.env.example` se valida automáticamente (`backend/test/env-example.test.js`): toda variable nueva del backend debe documentarse ahí.
 
-## 9. Contrato REST para el móvil (Flutter)
+## 9. Firebase (opcional): Authentication + GPS y alertas en Firestore
 
-No hay proyecto Flutter en este repositorio. Contrato `/api/mobile/v1` disponible (lo consume la vista web de repartidor):
+PostgreSQL es la fuente de verdad; Firebase es opcional y sin él todo funciona igual (sesiones propias + SSE).
+1. En Firebase Console → ⚙ Configuración del proyecto → **Cuentas de servicio** → «Generar nueva clave privada».
+2. Guarda el archivo como **`backend/firebase-service-account.json`** (está en `.gitignore`; nunca lo subas). La ruta se puede cambiar con `GOOGLE_APPLICATION_CREDENTIALS`.
+3. La configuración **web** (pública) es la del proyecto `enruta-app-f9773`; para otro proyecto define `FIREBASE_WEB_*` en `backend/.env` (debe ser el mismo proyecto que la cuenta de servicio).
+4. Publica las reglas: `firebase deploy --only firestore:rules` (archivo `firestore.rules` en la raíz).
+5. `npm run verificar:bd` confirma Firebase Admin, Authentication, Firestore y que la web y el backend usan el mismo proyecto.
+
+Con la cuenta de servicio, el backend: emite un **Custom Token** (`GET /api/firebase/token`, claims `empresaId`, `torre`, `centros`) con el que el panel inicia sesión en Firebase; copia la **última posición de cada ruta** en `empresas/{empresa}/posiciones/{ruta}` y **cada alerta** en `empresas/{empresa}/alertas/{id}` (espera máxima 3 s). La torre de control escucha Firestore y muestra el indicador «Firestore»; SSE sigue como respaldo.
+
+## 10. Portal web de negocios y datos de operador
+
+- **Portal** (`/negocio`, mobile-first): un cliente con usuario del rol de sistema **Negocio** (permiso `portal.use`) pide —o «pide más» sobre su pedido abierto—, ve sus pedidos, próximas visitas y entregas, y actualiza **Mi cuenta**. Los precios son los efectivos para ese cliente (lista → promoción).
+- **Registro** (`/negocio/registro`): el negocio da el RFC de su distribuidor; cliente y usuario quedan **pendientes** hasta que alguien con `clients.write` los aprueba en **Clientes → Solicitudes del portal**. Desde Clientes también se da acceso al portal a un cliente existente.
+- Un negocio que entra por el login del panel va directo a `/negocio`. Los pedidos del portal llegan con `origin: PORTAL` y una notificación.
+- API: `POST /api/portal/register` · `GET /api/portal/pending` · `POST /api/clients/:id/portal/approve|reject|access` · `GET|PUT /api/portal/me` · `GET /api/portal/catalog` · `GET|POST /api/portal/orders` (con `Idempotency-Key`) · `POST /api/portal/orders/:id/cancel` · `GET /api/portal/deliveries`.
+- **Operador** (Mi perfil → «Operador (Carta Porte)»): RFC, CURP y licencia federal (tipo y vigencia, con aviso si vence en 30 días o menos). En **Carta Porte**, «Llenar con un operador» copia esos datos a la figura de transporte. API: `GET|PUT /api/profile/operator`, `GET /api/operators`.
+
+## 11. Contrato REST para el móvil (Flutter)
+
+La app Flutter de este repositorio funciona sin servidor (SQLite en el teléfono, ver README_MOVIL.md). Contrato `/api/mobile/v1` disponible (lo consume la vista web de repartidor):
 - `POST /api/mobile/v1/link` (también `/api/mobile/link`) — `{ token, model, os, osVersion, brand?, serial?, fcmToken? }` → `{ ok, deviceToken, device, driver, vehicle }`. Sin cookies ni `X-EnRuta-Client`.
 - Autenticación de usuario: `POST /api/auth/login` con `X-EnRuta-Client: mobile` devuelve `token` en el cuerpo → `Authorization: Bearer <token>`.
 - Con sesión **y** `X-Device-Token: <deviceToken>`:
@@ -143,9 +182,9 @@ No hay proyecto Flutter en este repositorio. Contrato `/api/mobile/v1` disponibl
 - Simulador: Torre de control → «Simular recorrido» en una ruta **en ejecución** (requiere `SIMULATOR_ENABLED=true`, activo por defecto fuera de producción). Se rotula como simulado en la interfaz.
 - Configuración: edita módulos, formularios y parámetros (se guardan como **borrador**) y publícalos en «Configuración → Revisar publicación». Los dispositivos solo ven lo **publicado** y confirman su recepción.
 
-## 10. Producción (resumen)
-Define `NODE_ENV=production`, `DATA_ENCRYPTION_KEY`, `MAIL_MODE=smtp`, `COOKIE_SECURE=true` y sirve web y API bajo el mismo dominio HTTPS (proxy inverso). La migración a PostgreSQL está en DECISIONES_TECNICAS.md §4.
+## 12. Producción (resumen)
+Define `NODE_ENV=production`, `DATA_ENCRYPTION_KEY`, `MAIL_MODE=smtp`, `COOKIE_SECURE=true` y sirve web y API bajo el mismo dominio HTTPS (proxy inverso), con PostgreSQL gestionado o el servicio `postgres` de docker-compose con su volumen respaldado. La migración desde SQLite está en DECISIONES_TECNICAS.md §11.
 
-## 11. Migración desde la versión anterior
+## 13. Migración desde la versión anterior
 Las cuentas, contraseñas y datos que la versión anterior guardaba en `localStorage` **no se importan** (hashes incompatibles y datos no verificables). Al primer arranque el navegador los elimina.
 Clientes, productos, rutas, aprobaciones, usuarios, roles y dispositivos ya viven en el backend. Mientras la Fase 3 no migre el resto, los datos de precios, formularios, parámetros, liquidaciones manuales, marca, etc. se guardan **temporalmente en este navegador**, separados por empresa y centro (`enruta.interim.v1.<empresaId>.<centroId>`).

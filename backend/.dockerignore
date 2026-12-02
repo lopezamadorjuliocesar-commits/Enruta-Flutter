@@ -3,3 +3,5 @@ data
 storage
 .env
 test
+# Cuenta de servicio de Firebase: nunca dentro de la imagen (se monta como volumen)
+firebase-service-account*.json

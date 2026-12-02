@@ -1,19 +1,47 @@
-# Un solo servicio: la API con SQLite local (sin PostgreSQL ni Redis).
+# EnRuta: PostgreSQL 16 + API.
+#   Solo la base de datos (lo normal en desarrollo, con `npm run start:backend` y `npm start`):
+#     docker compose up -d postgres
+#   Base de datos + API en contenedor:
+#     docker compose up -d
 # Los secretos van en backend/.env (env_file); aquí NO se declara ninguna clave: una variable vacía en `environment:`
 # tendría precedencia sobre el archivo y borraría la real (p. ej. IDOO_API_KEY).
-# NODE_ENV=production exige DATA_ENCRYPTION_KEY y MAIL_MODE=smtp (ver .env.example). Para una demo local usa `npm run start:backend`.
+# NODE_ENV=production exige DATA_ENCRYPTION_KEY y MAIL_MODE=smtp (ver .env.example).
+# Firebase (opcional): con backend/firebase-service-account.json en su lugar, descomenta la línea del volumen en `api`
+# (si el archivo no existe, Docker crearía una carpeta con ese nombre).
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: enruta
+      POSTGRES_PASSWORD: enruta
+      POSTGRES_DB: enruta
+    ports: ["5432:5432"]
+    volumes:
+      - enruta_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U enruta -d enruta"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - path: ./backend/.env
         required: false
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      DB_PATH: /app/data/enruta.sqlite
+      DATABASE_URL: postgresql://enruta:enruta@postgres:5432/enruta
       STORAGE_DIR: /app/storage
     ports: ["3000:3000"]
     volumes:
-      - ./backend/data:/app/data
       - ./backend/storage:/app/storage
+      # - ./backend/firebase-service-account.json:/app/firebase-service-account.json:ro
     restart: unless-stopped
+
+volumes:
+  enruta_pg:

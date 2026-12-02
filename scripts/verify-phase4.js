@@ -3,8 +3,8 @@
 /**
  * Verificación de la Fase 4: compilación limpia + regresión de los 20 escenarios críticos, con resultados REALES (nada se da por bueno sin ejecutarse).
  *   node scripts/verify-phase4.js            (o: npm run verify:phase4)
- * Pasos: 1) sintaxis y arranque del backend  2) ng build de producción sin errores NI advertencias  3) pruebas del backend (BD SQLite temporal)
- *        4) los 20 escenarios  5) Karma (ChromeHeadless; CHROME_BIN si hace falta).  Los humos E2E (npm run e2e:phase1|2|3|3b) requieren el stack levantado.
+ * Pasos: 1) sintaxis y arranque del backend  2) ng build de producción sin errores NI advertencias  3) pruebas del backend (PostgreSQL: un esquema temporal por prueba; requiere `npm run db:up`)
+ *        4) los 20 escenarios  5) Karma (ChromeHeadless; CHROME_BIN si hace falta).  Los humos E2E (npm run e2e:phase1|2|3|3b|portal|operador) requieren el stack levantado.
  * Sale con código 1 si algo falla. Escribe el resumen en la salida estándar (y en $VERIFY_REPORT si se define).
  */
 const { spawnSync } = require('child_process');
@@ -22,7 +22,7 @@ function walk(dir, acc = []) { for (const e of fs.readdirSync(dir, { withFileTyp
 // 1) Backend: sintaxis de todos los archivos y composición completa de la aplicación
 {
   const files = [...walk(path.join(root, 'backend', 'src')), ...walk(path.join(root, 'backend', 'scripts'))]; const bad = files.filter((f) => run('node', ['--check', f]).status !== 0);
-  const boot = run('node', ['-e', "const {createConfig}=require('./backend/src/config');const {createRuntime}=require('./backend/src/runtime');createRuntime(createConfig({}, {dbPath:':memory:',storageDir:require('os').tmpdir()+'/enruta-verify',bcryptCost:4,rateLimit:false}),{logger:{log(){},warn(){},error(){},info(){}}}).then((rt)=>rt.close()).then(()=>console.log('ok'))"]);
+  const boot = run('node', ['-e', "const {createConfig}=require('./backend/src/config');const {createRuntime}=require('./backend/src/runtime');const url=process.env.TEST_DATABASE_URL||process.env.DATABASE_URL||'postgresql://enruta:enruta@localhost:5432/enruta';const schema='verifica_'+process.pid;createRuntime(createConfig({}, {databaseUrl:url,dbSchema:schema,firebaseEnabled:false,storageDir:require('os').tmpdir()+'/enruta-verify',bcryptCost:4,rateLimit:false}),{logger:{log(){},warn(){},error(){},info(){}}}).then((rt)=>rt.close()).then(async()=>{const {Client}=require('./backend/node_modules/pg');const c=new Client({connectionString:url});await c.connect();await c.query('DROP SCHEMA IF EXISTS \"'+schema+'\" CASCADE');await c.end();}).then(()=>console.log('ok'))"]);
   step('Backend: sintaxis y arranque', !bad.length && boot.status === 0 && /ok/.test(boot.out), `${files.length} archivos${bad.length ? `; con error: ${bad.join(', ')}` : ''}`);
 }
 
@@ -41,7 +41,7 @@ let scenarios = [];
   const t = run('node', ['--test', '--test-concurrency=1', '--test-reporter=tap', ...fs.readdirSync(path.join(root, 'backend', 'test')).filter((f) => f.endsWith('.test.js')).map((f) => path.join('backend', 'test', f))]);
   const num = (k) => Number((t.out.match(new RegExp(`^# ${k} (\\d+)`, 'm')) || [])[1] || 0);
   const files = fs.readdirSync(path.join(root, 'backend', 'test')).filter((f) => f.endsWith('.test.js')).length;
-  step('Backend: suite completa sobre SQLite temporal', t.status === 0 && num('fail') === 0 && num('pass') > 0, `${num('pass')} de ${num('tests')} correctas en ${files} archivos (${(t.ms / 1000).toFixed(0)} s)`);
+  step('Backend: suite completa sobre PostgreSQL (esquemas temporales)', t.status === 0 && num('fail') === 0 && num('pass') > 0, `${num('pass')} de ${num('tests')} correctas en ${files} archivos (${(t.ms / 1000).toFixed(0)} s)`);
   scenarios = [...t.out.matchAll(/^ok \d+ - Escenario (\d+) — (.+?)(?: #.*)?$/gm)].map((m) => ({ n: Number(m[1]), title: m[2], ok: true })).concat([...t.out.matchAll(/^not ok \d+ - Escenario (\d+) — (.+?)(?: #.*)?$/gm)].map((m) => ({ n: Number(m[1]), title: m[2], ok: false })));
 }
 
@@ -55,7 +55,7 @@ let scenarios = [];
   const s20 = scenarios.find((s) => s.n === 20); if (s20) s20.ok = s20.ok && reactive && k.status === 0;
 }
 
-log('\nEscenarios críticos (regresión sobre BD SQLite temporal en archivo):');
+log('\nEscenarios críticos (regresión sobre PostgreSQL, esquema temporal):');
 for (let n = 1; n <= 20; n++) { const s = scenarios.find((x) => x.n === n); log(`${s?.ok ? '✅' : '❌'} ${String(n).padStart(2)} · ${s ? s.title : 'SIN PRUEBA'}`); if (!s?.ok) results.push({ name: `Escenario ${n}`, ok: false }); }
 const failed = results.filter((r) => !r.ok); log(`\n${failed.length ? '❌' : '✅'} ${results.length - failed.length}/${results.length} comprobaciones correctas${failed.length ? ` — fallan: ${failed.map((f) => f.name).join('; ')}` : ''}`);
 if (process.env.VERIFY_REPORT) fs.writeFileSync(process.env.VERIFY_REPORT, lines.join('\n') + '\n');

@@ -1,6 +1,24 @@
 # EnRuta — Estado de implementación
 
-Corte: **Fase 4 terminada** (2026-11-18; incluye las Fases 1–3). Este documento solo afirma lo que se ejecutó; lo demás figura como pendiente.
+Corte: **integración con `enruta-app-bd` terminada** (2026-12-02): backend en **PostgreSQL 16**, Firebase opcional (Auth + Firestore), **portal web de negocios** y **datos de operador** para la Carta Porte. Este documento solo afirma lo que se ejecutó; lo demás figura como pendiente.
+
+## 0. Verificación de la integración (2026-12-02, PostgreSQL 16.15)
+
+| Comprobación | Comando | Resultado |
+|---|---|---|
+| Backend completo | `npm run test:backend` | ✅ **208 de 208** (189 previas + traducción de parámetros, Firebase 4, portal 5, operador 2, migraciones y otras) |
+| Los 20 escenarios | `npm run test:scenarios` | ✅ 20 de 20 (incluido el reinicio real del backend sobre el mismo esquema) |
+| Build de producción | `ng build` | ✅ sin errores ni advertencias; Firebase y portal en chunks diferidos |
+| Karma | `npm test` | ✅ 46 correctas, 1 omitida |
+| E2E fases 1 / 2 / 3 / 3b | `npm run e2e:phase1…3b` (cada una con `seed:reset`) | ✅ 12/12 · 15/15 · 17/17 · 14/14 |
+| E2E portal / operador | `npm run e2e:portal` · `npm run e2e:operador` | ✅ 7/7 · 2/2 |
+| Conexiones | `npm run verificar:bd` | ✅ PostgreSQL (conexión, 13 migraciones, datos). Firebase **no se probó contra el servicio real** (sin cuenta de servicio en el entorno); la réplica y los Custom Tokens se prueban con un SDK falso. |
+
+No se probó: `docker compose up` (sin Docker en el entorno), Firebase real, Mapbox real (bloqueado por la red del entorno).
+
+---
+
+Corte anterior: **Fase 4 terminada** (2026-11-18; incluye las Fases 1–3), con SQLite. Las secciones siguientes describen ese corte.
 
 ## 1. Resultados reales de verificación (Fase 4)
 

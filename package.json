@@ -17,7 +17,11 @@
     "e2e:phase3": "node e2e/phase3.smoke.cjs",
     "e2e:phase3b": "node e2e/phase3b.smoke.cjs",
     "verify:phase4": "node scripts/verify-phase4.js",
-    "test:scenarios": "npm --prefix backend run test:scenarios"
+    "test:scenarios": "npm --prefix backend run test:scenarios",
+    "db:up": "docker compose up -d postgres",
+    "verificar:bd": "npm --prefix backend run verificar:bd",
+    "e2e:portal": "node e2e/portal.smoke.cjs",
+    "e2e:operador": "node e2e/operador.smoke.cjs"
   },
   "private": true,
   "dependencies": {

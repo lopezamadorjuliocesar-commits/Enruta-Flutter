@@ -194,6 +194,13 @@ Entregables de Fase 4:
 
 ---
 
+## Integración con `enruta-app-bd` — ☑ completada (2026-12-02, rama `auditoria-movil`)
+- [x] Backend de SQLite a PostgreSQL 16 (migraciones 001–011 traducidas, pruebas por esquema) — DT-60…63
+- [x] Firebase opcional: Custom Tokens + réplica de GPS y alertas en Firestore, `verificar:bd` — DT-64
+- [x] Portal web de negocios: pedir, pedir más, pedidos y entregas, Mi cuenta, registro con aprobación — DT-65
+- [x] Datos de operador (RFC, CURP, licencia federal) y su uso en la Carta Porte — DT-66
+- [x] Se eliminó la carpeta duplicada `enruta-app-bd/` y `pruebas-e2e-enruta/` (sus pruebas apuntaban a ese frontend)
+
 ## Orden de commits previsto (rama `claude/gracious-albattani-ace1qj`)
 
 1. `backend: sqlite, migraciones, config y seed` → 2. `backend: auth, sesiones, rbac, tenant` → 3. `front: http, sesión, permisos; sin API key` → 4. `front: reactividad y signals` → 5. `rutas y aprobaciones versionadas` → 6. `dispositivos, QR, SSE, vista repartidor` → 7. `entregas, evidencias, cobros` → 8. `gps y simulador` → 9. `config, formularios, parámetros` → 10. `precios, inventario, liquidaciones` → 11. `cola sqlite, adaptadores, carta porte` → 12. `indicadores y auditoría` → 13. `pruebas e2e y documentos de entrega`.
