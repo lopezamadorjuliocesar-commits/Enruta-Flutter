@@ -84,6 +84,22 @@ En producción (`NODE_ENV=production`) `PUBLIC_WEB_URL` y `PUBLIC_API_URL` son *
 
 **Sincronización de la app Flutter:** con el dispositivo vinculado, cada operación de la cola offline se envía a `POST <PUBLIC_API_URL>/api/v1/sync/operations` (credencial del dispositivo + `Idempotency-Key`) y se guarda en PostgreSQL (`sync_operations`, idempotente por empresa). El panel y la vista de repartidor leen y escriben contra esa misma API, sin estado local aislado.
 
+## 5b. Firebase en tiempo real (proyecto `enruta-app-f9773`)
+
+Opcional: sin `backend/firebase-service-account.json` (ignorado por git; nunca se sube) todo funciona con SSE y descarga manual. Con él:
+
+| Qué | Dónde | Quién escribe → quién lee |
+|---|---|---|
+| Estado del QR | Firestore `empresas/{id}/vinculaciones/{jti}` | backend → web |
+| Teléfono (estado `active/revoked`, `datosVersion`) | `empresas/{id}/dispositivos/{deviceId}` | backend → **el propio teléfono** (Custom Token, uid = id del dispositivo) |
+| GPS por dispositivo | `empresas/{id}/dispositivos/{deviceId}/posicion/actual` | backend (desde `POST /api/v1/sync/positions`) → torre de control |
+| GPS de rutas / alertas | `empresas/{id}/posiciones/{ruta}`, `empresas/{id}/alertas/{id}` | backend → web (alertas: toda la empresa) |
+| Push (FCM de **datos**, sin notificación visible) | `{type:'pull', reason}` | backend → teléfono: solo descarga |
+
+Avisos al teléfono (Firestore + FCM): ruta publicada/asignada o cancelada, cambios de precios/catálogo/clientes, configuración publicada y dispositivo desvinculado. El token FCM del teléfono se guarda en `devices.fcm_token` (se limpia si FCM lo da por caducado). El GPS también queda en PostgreSQL (`device_positions`) y se lee con `GET /api/devices/positions`.
+
+Reglas: `firestore.rules` (solo el backend escribe; un teléfono solo lee su documento). Despliegue: `firebase deploy --only firestore:rules`.
+
 ### Vista de repartidor
 `/repartidor` (móvil, una columna): sin dispositivo vinculado muestra las instrucciones; con él pide correo y contraseña de un usuario con permiso de **Repartidor**, descarga las rutas que le asignaron y estén **Publicadas**, muestra sus paradas (llamar, cómo llegar) y permite **iniciar la ruta**. Visitas, entregas, cobros y evidencias llegan en la Fase 3 y la vista **no los simula**.
 

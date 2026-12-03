@@ -31,15 +31,15 @@ function createDeviceSync({ firebase, store, bus, clock = Date.now, logger = con
     const withToken = devices.filter((d) => d.fcm_token);
     if (!withToken.length || !firebase.messaging) return 0;
     let sent = 0;
-    for (let i = 0; i < withToken.length; i += 500) {
-      const chunk = withToken.slice(i, i + 500);
-      const res = await firebase.messaging.sendEachForMulticast({ tokens: chunk.map((d) => d.fcm_token), data: { type: 'pull', reason: rule.reason }, android: { priority: 'high', ttl: 3600 * 1000 } });
-      sent += res.successCount;
-      // Token caducado o desinstalada la app: se limpia para no insistir.
-      for (const [k, item] of res.responses.entries()) {
-        if (!item.success && /registration-token-not-registered|invalid-registration-token|invalid-argument/.test(item.error?.code || '')) {
-          await store.tx((r) => r.pushTargets.clearFcm(chunk[k].id, chunk[k].fcm_token)).catch(() => {});
-        }
+    // `send` por dispositivo (grupos de 50): `sendEachForMulticast` se queda colgado en algunos entornos con proxy.
+    for (let i = 0; i < withToken.length; i += 50) {
+      const chunk = withToken.slice(i, i + 50);
+      const results = await Promise.all(chunk.map((d) => firebase.messaging.send({ token: d.fcm_token, data: { type: 'pull', reason: rule.reason }, android: { priority: 'high', ttl: 3600 * 1000 } })
+        .then(() => ({ success: true }), (error) => ({ success: false, error }))));
+      for (const [k, item] of results.entries()) {
+        if (item.success) { sent += 1; continue; }
+        // Token caducado o app desinstalada: se limpia para no insistir.
+        if (/registration-token-not-registered|invalid-registration-token|invalid-argument/.test(item.error?.code || '')) await store.tx((r) => r.pushTargets.clearFcm(chunk[k].id, chunk[k].fcm_token)).catch(() => {});
       }
     }
     return sent;

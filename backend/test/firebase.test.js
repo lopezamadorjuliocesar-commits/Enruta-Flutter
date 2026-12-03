@@ -15,7 +15,7 @@ function fakeAdmin({ hang = false } = {}) {
     app: { getApps: () => apps, cert: (a) => a, initializeApp: (opts, name) => { const a = { name, opts }; apps.push(a); return a; } },
     auth: { getAuth: () => ({ createCustomToken: async (uid, claims) => { tokens.push({ uid, claims }); return `tok-${uid}`; } }) },
     firestore: { getFirestore: () => ({ doc: (p) => ({ set: (data, opts) => (hang ? new Promise(() => {}) : Promise.resolve(docs.set(p, opts?.merge ? { ...(docs.get(p) || {}), ...data } : data))) }) }) },
-    messaging: { getMessaging: () => ({ sendEachForMulticast: async (m) => { pushes.push(m); return { successCount: m.tokens.filter((t) => !badTokens.has(t)).length, responses: m.tokens.map((t) => (badTokens.has(t) ? { success: false, error: { code: 'messaging/registration-token-not-registered' } } : { success: true })) }; } }) },
+    messaging: { getMessaging: () => ({ send: async (m) => { if (badTokens.has(m.token)) { const e = new Error('token inválido'); e.code = 'messaging/registration-token-not-registered'; throw e; } pushes.push({ ...m, tokens: [m.token] }); return 'id'; } }) },
   };
 }
 function withAccount() {
@@ -110,7 +110,7 @@ test('device-sync: eventos del panel → Firestore (dispositivos/{id}) y FCM de 
     assert.equal(fake.docs.get(`empresas/${companyId}/dispositivos/${a.device.id}`).estado, 'active');
     // cambio de catálogo → aviso a toda la empresa (Firestore datosVersion + FCM de datos)
     assert.deepEqual(await sync.handle({ companyId, type: 'catalog.changed', data: {} }), { pushed: 2, devices: 2 });
-    assert.deepEqual(fake.pushes.at(-1).data, { type: 'pull', reason: 'catalog' }); assert.deepEqual(fake.pushes.at(-1).tokens.sort(), ['fcm-A', 'fcm-B']);
+    assert.deepEqual(fake.pushes.at(-1).data, { type: 'pull', reason: 'catalog' }); assert.deepEqual(fake.pushes.slice(-2).map((p) => p.token).sort(), ['fcm-A', 'fcm-B']);
     assert.equal(fake.pushes.at(-1).notification, undefined, 'solo datos: no hay notificación visible');
     assert.equal(fake.docs.get(`empresas/${companyId}/dispositivos/${b.device.id}`).motivo, 'catalog');
     // revocación → solo ese dispositivo
