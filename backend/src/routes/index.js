@@ -108,6 +108,11 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true }); }));
   // Sesión del teléfono: 200 si sigue vigente (con el pinVersion actual); 401 SESSION_REVOKED / USER_INACTIVE si el administrador la cerró.
   router.get('/mobile/v1/auth/session', wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await auth.mobileSession(req.ctx))));
+  // Custom Token de Firebase para la sesión móvil vigente (uid = id del usuario): el teléfono lo pide al abrir la app para escuchar `empresas/{id}` y su `usuarios/{uid}`.
+  router.post('/mobile/v1/auth/firebase-token', wrap(async (req, res) => {
+    const fb = services.firebase; if (!fb?.enabled) return res.json({ enabled: false });
+    res.set('Cache-Control', 'no-store').json({ enabled: true, token: await fb.customToken(req.ctx), projectId: fb.projectId, companyId: req.ctx.companyId, userId: req.ctx.userId });
+  }));
   router.get('/session', wrap(async (req, res) => res.json(await auth.sessionInfo(req.ctx))));
   // Datos de operador (RFC, CURP, licencia federal) en «Mi perfil»; Carta Porte los consulta para la figura de transporte.
   router.get('/profile/operator', wrap(async (req, res) => res.json(await services.operators.mine(req.ctx))));

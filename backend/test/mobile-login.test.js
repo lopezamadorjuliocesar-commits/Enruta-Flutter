@@ -97,6 +97,13 @@ test('si el administrador cambia o quita el PIN, o desactiva al usuario, la sesi
   assert.equal((await login({ companyCode: code, email: 'baja@codigo.mx', pin: '3691' })).status, 401);
 });
 
+test('Custom Token de Firebase de la sesión móvil: apagado sin cuenta de servicio y exige sesión vigente', async () => {
+  const s = (await login({ companyCode: code, email: 'chofer@codigo.mx', pin: '4827' })).body;
+  const call = (token) => fetch(app.baseUrl + '/api/mobile/v1/auth/firebase-token', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-EnRuta-Client': 'mobile' } }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  assert.deepEqual((await call(s.token)).body, { enabled: false });
+  assert.equal((await call('inventado')).status, 401);
+});
+
 test('la sesión móvil descarga catálogo y clientes de SU empresa (pull) sin necesidad de dispositivo vinculado', async () => {
   const s = (await login({ companyCode: code, email: 'chofer@codigo.mx', pin: '4827' })).body;
   const pull = await asUser(s.token, '/api/v1/sync/pull'); assert.equal(pull.status, 200); assert.equal(pull.body.full, true);
