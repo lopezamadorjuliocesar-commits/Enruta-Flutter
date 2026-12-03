@@ -1,3 +1,4 @@
+import { CompanyCodeComponent } from '../core/company-code.component';
 import { ValidateFormDirective } from '../core/validate-form.directive';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -9,7 +10,7 @@ import { OperatorProfileComponent } from '../operator/operator-profile.component
   selector: 'app-profile-screen',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DatePipe, ValidateFormDirective, OperatorProfileComponent],
+  imports: [FormsModule, DatePipe, ValidateFormDirective, OperatorProfileComponent, CompanyCodeComponent],
   templateUrl: './profile-screen.component.html',
 })
 export class ProfileScreenComponent {

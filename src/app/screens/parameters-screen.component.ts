@@ -1,3 +1,4 @@
+import { CompanyCodeComponent } from '../core/company-code.component';
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { EnrutaState } from '../core/enruta-state.service';
@@ -6,7 +7,7 @@ import type { EnrutaState } from '../core/enruta-state.service';
   selector: 'app-parameters-screen',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, CompanyCodeComponent],
   templateUrl: './parameters-screen.component.html',
 })
 export class ParametersScreenComponent {

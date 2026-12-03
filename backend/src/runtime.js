@@ -27,6 +27,7 @@ const { createPortalService } = require('./services/portal.service');
 const { createOperatorService } = require('./services/operator.service');
 const { createFirebase, replicateBusToFirestore, replicateAlert } = require('./integrations/firebase');
 const { createDeviceSync } = require('./integrations/device-sync');
+const { createCompanyDirectory } = require('./services/company-directory');
 const { CATALOG } = require('./services/permissions');
 const http = require('./middleware/http');
 const createRoutes = require('./routes');
@@ -80,6 +81,9 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   queue.register('CARTA_PORTE_STAMP', async (payload, job) => { try { const out = await fiscal.stampJob(payload, job); if (config.pacMode === 'live') integrations.record('pac', true); return out; } catch (e) { if (config.pacMode === 'live') integrations.record('pac', false, e); throw e; } });
   queue.register('STOCK_ALERT', (payload) => inventory.stockAlertJob(payload));
 
+  const directory = createCompanyDirectory({ store, firebase, auth, clock, logger });
+  await directory.assignMissingCodes();                       // empresas anteriores a la migración 016
+  if (firebase.enabled) void directory.syncAll().catch((e) => logger.warn?.(`[directory] ${e.message}`));   // puesta al día del espejo en Firestore
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -91,7 +95,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use('/api', createRoutes({ config, store, queue, services, adapters, files, clock, bus, idempotency: require('./middleware/idempotency')({ store, clock }) }));
   app.use(http.errorHandler(logger));
 
-  return { app, config, store, queue, services, adapters, files, clock, bus, firebase,
-    async close() { untapFirebase(); deviceSync.off(); offAlerts(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
+  return { app, config, store, queue, services, adapters, files, clock, bus, firebase, directory,
+    async close() { untapFirebase(); deviceSync.off(); directory.off(); offAlerts(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
 }
 module.exports = { createRuntime };

@@ -6,6 +6,7 @@ export interface PermissionDef { group: string; code: string; label: string; }
 export interface RoleDto { id: string; name: string; description: string | null; isSystem: boolean; maxDiscountBp: number; userCount?: number; permissions: string[]; }
 export interface UserDto {
   id: string; name: string; email: string; phone: string | null; roleId: string; role: string; status: 'ACTIVE' | 'INACTIVE'; centerIds: string[]; defaultCenterId: string | null;
+  hasPin?: boolean; pinSetAt?: string | null; pin?: string;   // `pin` solo llega una vez, al crear con generatePin
   totpEnabled: boolean; lastLoginAt: string | null; createdAt: string; locked: boolean;
 }
 export interface AuditEntry { id: number; at: string; actorId: string | null; actor: string | null; action: string; entity: string | null; entityId: string | null; centerId: string | null; detail: Record<string, unknown> | null; }
@@ -48,6 +49,9 @@ export class AdminStore {
 
   createUser(body: Record<string, unknown>): Promise<UserDto> { return this.api.post('/users', body); }
   updateUser(id: string, body: Record<string, unknown>): Promise<UserDto> { return this.api.put(`/users/${id}`, body); }
+  /** Asigna o regenera el PIN móvil de 4 dígitos (aleatorio si no se indica). El PIN solo se devuelve en esta respuesta. */
+  setUserPin(id: string, pin?: string): Promise<{ pin: string; sessionsClosed: number }> { return this.api.post(`/users/${id}/pin`, pin ? { pin } : {}); }
+  clearUserPin(id: string): Promise<{ sessionsClosed: number }> { return this.api.delete(`/users/${id}/pin`); }
   setUserStatus(id: string, status: 'ACTIVE' | 'INACTIVE'): Promise<{ sessionsRevoked: number }> { return this.api.patch(`/users/${id}/status`, { status }); }
   saveRolePermissions(id: string, permissions: string[]): Promise<RoleDto> { return this.api.put(`/roles/${id}/permissions`, { permissions }); }
   createRole(body: { name: string; description?: string; maxDiscountBp?: number; permissions: string[] }): Promise<RoleDto> { return this.api.post('/roles', body); }

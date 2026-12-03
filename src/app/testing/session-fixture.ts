@@ -12,7 +12,7 @@ export const ALL_PERMISSIONS = [
 export function fakeSessionInfo(over: Partial<SessionInfo> = {}, permissions: string[] = ALL_PERMISSIONS): SessionInfo {
   return {
     user: { id: 'u-1', name: 'Admin Prueba', email: 'admin@prueba.mx', phone: null, roleId: 'r-1', role: 'Administrador', totpEnabled: false, hasAvatar: false, lastLoginAt: null, createdAt: '2026-01-01T00:00:00Z' },
-    company: { id: 'co-1', rfc: 'AAA200101AA1', legalName: 'Empresa Prueba SA', plan: 'Operación', timezone: 'America/Mexico_City', fiscalStatus: 'SIMULATED', fiscalLabel: 'Simulado / Desarrollo — no verificada ante el SAT' },
+    company: { id: 'co-1', code: 'ENR-TEST', rfc: 'AAA200101AA1', legalName: 'Empresa Prueba SA', plan: 'Operación', timezone: 'America/Mexico_City', fiscalStatus: 'SIMULATED', fiscalLabel: 'Simulado / Desarrollo — no verificada ante el SAT' },
     centers: [{ id: 'c-1', name: 'Matriz', code: 'MTZ', status: 'ACTIVE' }, { id: 'c-2', name: 'Norte', code: 'NOR', status: 'ACTIVE' }],
     activeCenterId: 'c-1', canSeeAllCenters: true, permissions, maxDiscountBp: 10000, sessionId: 's-1', ...over,
   };

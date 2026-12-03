@@ -9,8 +9,8 @@ module.exports = function authRepos(conn) {
   return {
     sessions: {
       async create(s) {
-        (await run(`INSERT INTO sessions (id,token_hash,user_id,company_id,center_id,ua,ip,keep,created_at,last_seen_at,expires_at)
-             VALUES (@id,@tokenHash,@userId,@companyId,@centerId,@ua,@ip,@keep,@createdAt,@createdAt,@expiresAt)`, { ua: null, ip: null, keep: 0, centerId: null, ...s }));
+        (await run(`INSERT INTO sessions (id,token_hash,user_id,company_id,center_id,ua,ip,keep,created_at,last_seen_at,expires_at,kind)
+             VALUES (@id,@tokenHash,@userId,@companyId,@centerId,@ua,@ip,@keep,@createdAt,@createdAt,@expiresAt,@kind)`, { ua: null, ip: null, keep: 0, centerId: null, kind: 'web', ...s }));
         return (await get('SELECT * FROM sessions WHERE id=?', s.id));
       },
       async findByHash(hash) { return (await get('SELECT * FROM sessions WHERE token_hash=?', hash)); },
@@ -21,6 +21,7 @@ module.exports = function authRepos(conn) {
       async revokeAllForUser(userId, reason, exceptId = null, at = iso()) {
         return (await run('UPDATE sessions SET revoked_at=?, revoked_reason=? WHERE user_id=? AND revoked_at IS NULL AND id<>?', at, reason, userId, exceptId ?? '')).changes;
       },
+      async revokeMobileForUser(userId, reason, at = iso()) { return (await run("UPDATE sessions SET revoked_at=?, revoked_reason=? WHERE user_id=? AND kind='mobile' AND revoked_at IS NULL", at, reason, userId)).changes; },
       async listActiveForUser(userId, now) {
         return (await all('SELECT * FROM sessions WHERE user_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC', userId, now));
       },

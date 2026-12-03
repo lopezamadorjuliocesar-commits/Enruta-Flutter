@@ -18,7 +18,7 @@ function tokenOf(req) {
 /** Anti-CSRF (DT-09): toda petición mutante debe llevar X-EnRuta-Client; un formulario de otro sitio no puede enviarlo sin preflight CORS. */
 function csrfGuard(req, _res, next) {
   if (SAFE.has(req.method)) return next();
-  if (req.path === '/mobile/link' || req.path === '/mobile/v1/link' || /^Bearer\s+\S+/i.test(req.get('authorization') || '')) return next();   // contrato móvil / Bearer: no dependen de cookies
+  if (req.path === '/mobile/link' || req.path === '/mobile/v1/link' || req.path === '/mobile/v1/auth/login' || /^Bearer\s+\S+/i.test(req.get('authorization') || '')) return next();   // contrato móvil / Bearer: no dependen de cookies
   const v = req.get('x-enruta-client');
   if (v !== 'web' && v !== 'mobile') return next(new HttpError(403, 'CSRF', 'Falta el encabezado X-EnRuta-Client.'));
   next();

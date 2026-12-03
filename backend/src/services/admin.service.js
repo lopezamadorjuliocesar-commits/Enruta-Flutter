@@ -5,10 +5,11 @@ const { badRequest, conflict, notFound, unprocessable, forbidden } = require('..
 const { normalizeEmail, validEmail, validPassword, PASSWORD_MESSAGE, str, num } = require('../utils/validate');
 const { CATALOG } = require('./permissions');
 const { makeAudit } = require('./context');
+const { validPin, generatePin } = require('../utils/company-code');
 
 const CODES = new Set(CATALOG.map((p) => p.code));
 const userDto = (u, centerIds, now = Date.now()) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, roleId: u.role_id, role: u.role_name, status: u.status, centerIds, defaultCenterId: u.default_center_id,
-  totpEnabled: !!u.totp_enabled, lastLoginAt: u.last_login_at, createdAt: u.created_at, locked: !!(u.locked_until && Date.parse(u.locked_until) > now) });
+  hasPin: !!u.pin_hash, pinSetAt: u.pin_set_at ?? null, totpEnabled: !!u.totp_enabled, lastLoginAt: u.last_login_at, createdAt: u.created_at, locked: !!(u.locked_until && Date.parse(u.locked_until) > now) });
 const roleDto = (r, permissions) => ({ id: r.id, name: r.name, description: r.description, isSystem: !!r.is_system, maxDiscountBp: r.max_discount_bp, userCount: r.user_count ?? undefined, permissions });
 
 function createAdminService({ store, clock, auth, bus }) {
@@ -39,6 +40,8 @@ function createAdminService({ store, clock, auth, bus }) {
       const name = str(b.name, 'El nombre', { required: true, max: 120 }); const phone = str(b.phone, 'El teléfono', { max: 30 });
       if (!validPassword(b.password)) throw unprocessable(PASSWORD_MESSAGE, 'PASSWORD_WEAK');
       const hash = await auth.hashPassword(b.password);
+      if (b.pin !== undefined && b.pin !== null && b.pin !== '' && !validPin(String(b.pin))) throw unprocessable('El PIN debe tener exactamente 4 dígitos.', 'PIN_INVALID');
+      const newPin = b.pin ? String(b.pin) : (b.generatePin ? generatePin() : null);
       return store.tx(async (r) => {
         const role = await r.roles.get(ctx.companyId, b.roleId); if (!role) throw unprocessable('Selecciona un rol válido.', 'ROLE_INVALID');
         const centerIds = Array.isArray(b.centerIds) ? b.centerIds : []; await requireCenters(r, ctx, centerIds);
@@ -46,8 +49,9 @@ function createAdminService({ store, clock, auth, bus }) {
         if (await r.users.findByEmail(email)) throw conflict('Ya existe un usuario con ese correo.', 'EMAIL_ALREADY_REGISTERED');
         const u = await r.users.create({ id: uuid(), companyId: ctx.companyId, email, name, phone, passwordHash: hash, roleId: role.id, defaultCenterId: b.defaultCenterId || centerIds[0] || null, createdAt: nowIso() });
         await r.users.setCenters(u.id, centerIds);
-        await audit(r, ctx, 'user.created', { entity: 'user', entityId: u.id, detail: { email, role: role.name } });
-        return userDto({ ...u, role_name: role.name }, centerIds, clock());
+        if (newPin) await r.users.setPin(u.id, await auth.hashPin(u.id, newPin), nowIso());
+        await audit(r, ctx, 'user.created', { entity: 'user', entityId: u.id, detail: { email, role: role.name, pin: !!newPin } });
+        return { ...userDto({ ...u, role_name: role.name, pin_hash: newPin ? 'x' : null }, centerIds, clock()), ...(newPin ? { pin: newPin } : {}) };
       });
     },
     async update(ctx, id, b) {
@@ -65,6 +69,7 @@ function createAdminService({ store, clock, auth, bus }) {
         if (centerIds) await r.users.setCenters(id, centerIds);
         if (hash) { await r.users.setPassword(id, hash); await r.sessions.revokeAllForUser(id, 'PASSWORD_CHANGED_BY_ADMIN', null, nowIso()); }
         if (roleId) { await ensureAdminsRemain(r, ctx); await r.sessions.revokeAllForUser(id, 'ROLE_CHANGED', id === ctx.userId ? ctx.sessionId : null, nowIso()); bus?.publish({ companyId: ctx.companyId, userId: id, type: 'session.revoked', data: { reason: 'ROLE_CHANGED' } }); }
+        if (roleId || email) await r.sessions.revokeMobileForUser(id, roleId ? 'ROLE_CHANGED' : 'EMAIL_CHANGED', nowIso());
         await audit(r, ctx, 'user.updated', { entity: 'user', entityId: id, detail: { roleChanged: !!roleId, centersChanged: !!centerIds, passwordChanged: !!hash } });
         const fresh = (await r.users.list(ctx.companyId)).find((x) => x.id === id);
         return userDto(fresh, await r.users.centerIds(id), clock());
@@ -78,10 +83,32 @@ function createAdminService({ store, clock, auth, bus }) {
         if (status === 'INACTIVE' && id === ctx.userId) throw conflict('No puedes desactivar tu propio usuario.', 'SELF_DEACTIVATE');
         await r.users.update(ctx.companyId, id, { status });
         let revoked = 0;
-        if (status === 'INACTIVE') { revoked = await r.sessions.revokeAllForUser(id, 'USER_INACTIVE', null, nowIso()); await ensureAdminsRemain(r, ctx); }
+        if (status === 'INACTIVE') { revoked = await r.sessions.revokeAllForUser(id, 'USER_INACTIVE', null, nowIso()); await r.users.bumpPinVersion(id); await ensureAdminsRemain(r, ctx); }
         await audit(r, ctx, status === 'INACTIVE' ? 'user.deactivated' : 'user.activated', { entity: 'user', entityId: id, detail: { sessionsRevoked: revoked } });
         if (revoked) bus?.publish({ companyId: ctx.companyId, userId: id, type: 'session.revoked', data: { reason: 'USER_INACTIVE' } });
         return { id, status, sessionsRevoked: revoked };
+      });
+    },
+    /** Asigna o regenera el PIN móvil de 4 dígitos (el que se indique o uno aleatorio). Solo se guarda su hash: el PIN se muestra UNA vez. Cierra las sesiones móviles. */
+    async setPin(ctx, id, b = {}) {
+      if (b.pin !== undefined && b.pin !== null && b.pin !== '' && !validPin(String(b.pin))) throw unprocessable('El PIN debe tener exactamente 4 dígitos.', 'PIN_INVALID');
+      const pin = b.pin ? String(b.pin) : generatePin();
+      return store.tx(async (r) => {
+        const u = await r.users.get(ctx.companyId, id); if (!u) throw notFound('Usuario no encontrado.');
+        await r.users.setPin(id, await auth.hashPin(id, pin), nowIso());
+        const closed = await r.sessions.revokeMobileForUser(id, 'PIN_CHANGED', nowIso());
+        await audit(r, ctx, 'user.pin_set', { entity: 'user', entityId: id, detail: { sessionsClosed: closed } });
+        if (closed) bus?.publish({ companyId: ctx.companyId, userId: id, type: 'session.revoked', data: { reason: 'PIN_CHANGED' } });
+        return { id, pin, sessionsClosed: closed };
+      });
+    },
+    async clearPin(ctx, id) {
+      return store.tx(async (r) => {
+        const u = await r.users.get(ctx.companyId, id); if (!u) throw notFound('Usuario no encontrado.');
+        await r.users.clearPin(id, nowIso());
+        const closed = await r.sessions.revokeMobileForUser(id, 'PIN_REMOVED', nowIso());
+        await audit(r, ctx, 'user.pin_removed', { entity: 'user', entityId: id, detail: { sessionsClosed: closed } });
+        return { id, sessionsClosed: closed };
       });
     },
   };

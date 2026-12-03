@@ -5,7 +5,7 @@ import { ScopeStore } from './scope.store';
 export interface SessionCenter { id: string; name: string; code: string | null; status: string; }
 export interface SessionInfo {
   user: { id: string; name: string; email: string; phone: string | null; roleId: string; role: string; totpEnabled: boolean; hasAvatar: boolean; lastLoginAt: string | null; createdAt: string };
-  company: { id: string; rfc: string; legalName: string; plan: string; timezone: string; fiscalStatus: 'VERIFIED' | 'SIMULATED' | 'PENDING'; fiscalLabel: string };
+  company: { id: string; code?: string | null; rfc: string; legalName: string; plan: string; timezone: string; fiscalStatus: 'VERIFIED' | 'SIMULATED' | 'PENDING'; fiscalLabel: string };
   centers: SessionCenter[]; activeCenterId: string | null; canSeeAllCenters: boolean; permissions: string[]; maxDiscountBp: number; sessionId: string;
 }
 export type LoginResult = { status: 'ok' } | { status: 'mfa'; challengeId: string };

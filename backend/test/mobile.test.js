@@ -99,7 +99,7 @@ test('sincronización Flutter: la operación llega con la credencial del disposi
 test('descarga Flutter (pull): catálogo y clientes con ids del servidor, incrementales por `since`, y la credencial revocada se corta', async () => {
   const dev = await linkedDevice();
   const pull = (token, qs = '') => fetch(`${app.baseUrl}/api/v1/sync/pull${qs}`, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => ({ status: r.status, body: await r.json() }));
-  assert.equal((await pull('inventado')).status, 403);
+  assert.equal((await pull('inventado')).status, 401);   // ni dispositivo ni sesión de usuario
   const full = await pull(dev.deviceToken); assert.equal(full.status, 200); assert.equal(full.body.full, true);
   assert.ok(full.body.clients.length >= 2 && full.body.clients.every((c) => c.id && c.name !== undefined));
   assert.equal(full.body.device.id, dev.device.id);

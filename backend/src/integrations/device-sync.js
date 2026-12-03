@@ -62,6 +62,9 @@ function createDeviceSync({ firebase, store, bus, clock = Date.now, logger = con
       if (evt.type === 'device.revoked') {
         await firebase.replicate(`la revocación de ${evt.data.deviceId}`, () => docOf(evt.companyId, evt.data.deviceId).set({ empresaId: evt.companyId, deviceId: evt.data.deviceId, estado: 'revoked', datosVersion: now(), actualizadoEn: now() }, { merge: true }));
       } else {
+        // Teléfonos con sesión de usuario (código de empresa + correo + PIN): escuchan `empresas/{id}` (avisos de empresa) y su `usuarios/{uid}` (avisos propios).
+        if (rule.to === 'company') await firebase.replicate(`el aviso a la empresa ${evt.companyId}`, () => firebase.firestore.doc(`empresas/${evt.companyId}`).set({ empresaId: evt.companyId, datosVersion: now(), motivo: rule.reason }, { merge: true }));
+        if (rule.to === 'driver' && evt.userId) await firebase.replicate(`el aviso al usuario ${evt.userId}`, () => firebase.firestore.doc(`empresas/${evt.companyId}/usuarios/${evt.userId}`).set({ empresaId: evt.companyId, userId: evt.userId, datosVersion: now(), motivo: rule.reason }, { merge: true }));
         // `datosVersion` cambia → la app que está abierta lo ve por Firestore y descarga; la que no, recibe el FCM.
         await Promise.all(devices.map((d) => firebase.replicate(`el aviso al dispositivo ${d.id}`, () => docOf(evt.companyId, d.id).set({ empresaId: evt.companyId, deviceId: d.id, estado: 'active', datosVersion: now(), motivo: rule.reason, actualizadoEn: now() }, { merge: true }))));
       }

@@ -53,7 +53,7 @@
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand-lockup sidebar-brand" href="#" (click)="$event.preventDefault(); state.navigate('dashboard')"><span class="brand-mark">E</span><span>EnRuta</span></a>
-      <div class="company-switch"><span class="company-avatar">E</span><span><strong>{{ state.companyName || 'Tu empresa' }}</strong><small>{{ state.centerName || 'Sin centro seleccionado' }}</small></span><button type="button" aria-label="Cambiar empresa o centro" (click)="state.navigate('context')">⌄</button></div>
+      <div class="company-switch"><span class="company-avatar">E</span><span><strong>{{ state.companyName || 'Tu empresa' }}</strong><small>{{ state.centerName || 'Sin centro seleccionado' }}</small><app-company-code [code]="state.companyCode" /></span><button type="button" aria-label="Cambiar empresa o centro" (click)="state.navigate('context')">⌄</button></div>
       <nav class="side-nav">
         @for (group of state.navigation; track group.label) {
           <div class="nav-group"><div class="nav-label">{{ group.label }}</div>

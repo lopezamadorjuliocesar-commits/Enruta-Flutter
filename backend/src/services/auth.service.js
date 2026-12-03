@@ -10,6 +10,9 @@ const totp = require('../utils/totp');
 const { createSystemRoles } = require('./bootstrap');
 const { makeAudit } = require('./context');
 const { passwordResetEmail } = require('./mail.templates');
+const { generateCompanyCode, normalizeCompanyCode, validPin } = require('../utils/company-code');
+
+const GENERIC_MOBILE = 'Código de empresa, correo o PIN incorrectos, o cuenta bloqueada temporalmente.';
 
 const GENERIC_LOGIN = 'Correo o contraseña incorrectos, o cuenta bloqueada temporalmente.';
 const REASONS = { MISSING: 'Falta el token.', INVALID: 'El enlace no es válido.', EXPIRED: 'El enlace expiró.', USED: 'El enlace ya fue utilizado.' };
@@ -33,13 +36,13 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
     return active.filter((c) => mine.has(c.id));
   }
 
-  async function createSession(r, user, { keep, ua, ip }) {
+  async function createSession(r, user, { keep, ua, ip, kind = 'web' }) {
     const permissions = await r.users.permissionsOf(user.id);
     const centers = await accessibleCenters(r, user, permissions);
     const centerId = centers.find((c) => c.id === user.default_center_id && c.status === 'ACTIVE')?.id ?? centers.find((c) => c.status === 'ACTIVE')?.id ?? null;
     const token = randomToken(32); const t = nowDate();
     const expiresAt = keep ? addMinutes(t, config.sessionMaxDays * 1440) : addMinutes(t, config.sessionShortHours * 60);
-    const session = await r.sessions.create({ id: uuid(), tokenHash: sha256(token), userId: user.id, companyId: user.company_id, centerId, ua: (ua || '').slice(0, 200), ip: ip || null, keep: keep ? 1 : 0, createdAt: iso(t), expiresAt: iso(expiresAt) });
+    const session = await r.sessions.create({ id: uuid(), tokenHash: sha256(token), userId: user.id, companyId: user.company_id, centerId, ua: (ua || '').slice(0, 200), ip: ip || null, kind, keep: keep ? 1 : 0, createdAt: iso(t), expiresAt: iso(expiresAt) });
     await r.users.recordLogin(user.id, iso(t));
     await audit(r, { companyId: user.company_id, userId: user.id, name: user.name, ip, centerId }, 'auth.login', { entity: 'session', entityId: session.id });
     return { token, session, expiresAt };
@@ -123,7 +126,8 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
       if (!(await r.validations.consume(v.id, nowIso()))) throw bad('Esta validación ya se utilizó.', 'VALIDATION_USED', 409);
 
       const t = nowIso(); const fiscalStatus = v.simulated ? 'SIMULATED' : 'VERIFIED';
-      const company = await r.companies.create({ id: uuid(), rfc: f.rfc, legalName, industry: str(b.industry, 'Giro', { max: 80 }), country: str(b.country, 'País', { max: 60 }), timezone: str(b.timezone, 'Zona horaria', { max: 60 }) || 'America/Mexico_City',
+      const code = await uniqueCompanyCode(r);
+      const company = await r.companies.create({ id: uuid(), code, rfc: f.rfc, legalName, industry: str(b.industry, 'Giro', { max: 80 }), country: str(b.country, 'País', { max: 60 }), timezone: str(b.timezone, 'Zona horaria', { max: 60 }) || 'America/Mexico_City',
         phone: str(b.phone, 'Teléfono', { max: 30 }), plan: str(b.plan, 'Plan', { max: 40 }) || 'Operación', fiscalStatus, fiscalVerifiedAt: fiscalStatus === 'VERIFIED' ? t : null, createdAt: t });
       const center = await r.centers.create({ id: uuid(), companyId: company.id, name: 'Matriz', code: 'MTZ', createdAt: t });
       const adminRole = (await createSystemRoles(r, company.id, t)).Administrador;
@@ -131,7 +135,7 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
       await r.users.setCenters(user.id, [center.id]);
       await audit(r, { companyId: company.id, userId: user.id, name: user.name, ip: meta.ip }, 'company.registered', { entity: 'company', entityId: company.id, detail: { rfc: company.rfc, fiscalStatus } });
       const s = await createSession(r, user, { keep: false, ua: meta.ua, ip: meta.ip });
-      return { company: { id: company.id, rfc: company.rfc, legalName: company.legal_name, fiscalStatus }, user: { id: user.id, email: user.email, name: user.name }, token: s.token, expiresAt: s.expiresAt };
+      return { company: { id: company.id, code, rfc: company.rfc, legalName: company.legal_name, fiscalStatus }, user: { id: user.id, email: user.email, name: user.name }, token: s.token, expiresAt: s.expiresAt };
     });
   }
 
@@ -179,6 +183,63 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
     return { token: s.token, expiresAt: s.expiresAt, keep: !!ch.keep };
   }
 
+  // ---------- código de empresa + correo + PIN (app móvil) ----------
+  /** Código `ENR-XXXX` libre (reintenta ante colisión). */
+  async function uniqueCompanyCode(r) {
+    for (let i = 0; i < 30; i += 1) { const code = generateCompanyCode(); if (!(await r.companies.findByCode(code))) return code; }
+    throw conflict('No se pudo generar un código de empresa único. Inténtalo de nuevo.', 'CODE_GENERATION_FAILED');
+  }
+  /** PIN → hash: HMAC-SHA256 con el pepper del servidor (DATA_ENCRYPTION_KEY) y el id del usuario, luego bcrypt. Un hash robado no se fuerza en local. */
+  const pinDigest = (userId, pin) => crypto.createHmac('sha256', config.dataEncryptionKey).update(`${userId}:${pin}`).digest('hex');
+  const hashPin = (userId, pin) => bcrypt.hash(pinDigest(userId, pin), config.bcryptCost);
+  const comparePin = (userId, pin, hash) => bcrypt.compare(pinDigest(userId, pin), hash || (dummyHash ??= bcrypt.hashSync(randomToken(12), config.bcryptCost)));
+
+  /**
+   * Inicio de sesión del teléfono: { companyCode, email, pin }. La verdad está en PostgreSQL (el espejo de Firestore solo avisa cambios).
+   * Mismo mensaje genérico para código, correo o PIN erróneos; bloqueo por usuario tras `maxFailedLogins` fallos del PIN.
+   */
+  async function mobileLogin({ companyCode, email, pin } = {}, meta = {}) {
+    const invalid = () => unauthorized('INVALID_CREDENTIALS', GENERIC_MOBILE);
+    const code = normalizeCompanyCode(companyCode); const e = normalizeEmail(email);
+    if (!code || !validEmail(e) || !validPin(pin)) throw invalid();
+    const found = await store.read(async (r) => { const company = await r.companies.findByCode(code); const user = await r.users.findByEmail(e); return { company, user }; });
+    const user = found.user && found.company && found.user.company_id === found.company.id ? found.user : null;   // el correo debe pertenecer a ESA empresa
+    const pinOk = await comparePin(user?.id ?? '', pin, user?.pin_hash);
+    if (!user) throw invalid();
+    const t = clock(); const locked = user.pin_locked_until && Date.parse(user.pin_locked_until) > t;
+    if (locked || user.status !== 'ACTIVE' || found.company.status !== 'ACTIVE' || !user.pin_hash || !pinOk) {
+      if (!locked && user.status === 'ACTIVE' && user.pin_hash && !pinOk) {
+        const windowMs = config.lockMinutes * 60_000;
+        let failed = user.pin_last_failed_at && t - Date.parse(user.pin_last_failed_at) > windowMs ? 0 : user.pin_failed_attempts;
+        failed += 1; let lockedUntil = null; let nowLocked = false;
+        if (failed >= config.maxFailedLogins) { lockedUntil = iso(t + windowMs); failed = 0; nowLocked = true; }
+        await store.tx(async (r) => {
+          await r.users.recordPinFailure(user.id, { failed, lastFailedAt: nowIso(), lockedUntil });
+          await audit(r, { companyId: user.company_id, userId: user.id, name: user.name, ip: meta.ip }, nowLocked ? 'auth.pin_locked' : 'auth.pin_failed', { entity: 'user', entityId: user.id });
+          if (nowLocked) await r.notifications.add({ companyId: user.company_id, category: 'Críticas', title: 'PIN móvil bloqueado', detail: `${user.email} se bloqueó por intentos fallidos del PIN.`, createdAt: nowIso() });
+        });
+      }
+      throw invalid();
+    }
+    const s = await store.tx(async (r) => {
+      return createSession(r, { ...user, locked_until: null }, { keep: true, ua: meta.ua, ip: meta.ip, kind: 'mobile' });
+    });
+    const ctx = await authenticate(s.token); ctx.ip = meta.ip;
+    return {
+      token: s.token, expiresAt: iso(new Date(s.expiresAt)), ctx,
+      user: { id: user.id, name: user.name, email: user.email, phone: user.phone, roleId: ctx.roleId, role: ctx.roleName, permissions: [...ctx.permissions].sort(), pinVersion: Number(user.pin_version) },
+      company: { id: found.company.id, code: found.company.code, name: found.company.legal_name },
+    };
+  }
+
+  /** ¿Sigue vigente la sesión del teléfono? Devuelve el estado actual (rol, PIN vigente) para que la app cierre si algo cambió. */
+  async function mobileSession(ctx) {
+    return store.read(async (r) => {
+      const user = await r.users.getById(ctx.userId); const company = await r.companies.get(ctx.companyId);
+      return { ok: true, user: { id: user.id, name: user.name, email: user.email, role: ctx.roleName, permissions: [...ctx.permissions].sort(), pinVersion: Number(user.pin_version) }, company: { id: company.id, code: company.code, name: company.legal_name } };
+    });
+  }
+
   async function logout(ctx) {
     await store.tx(async (r) => { await r.sessions.revoke(ctx.sessionId, 'LOGOUT', nowIso()); await audit(r, ctx, 'auth.logout', { entity: 'session', entityId: ctx.sessionId }); });
   }
@@ -189,7 +250,7 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
       const all = await r.centers.list(ctx.companyId);
       return {
         user: { id: user.id, name: user.name, email: user.email, phone: user.phone, roleId: ctx.roleId, role: ctx.roleName, totpEnabled: !!user.totp_enabled, hasAvatar: !!user.avatar_path, lastLoginAt: user.last_login_at, createdAt: user.created_at },
-        company: { id: company.id, rfc: company.rfc, legalName: company.legal_name, plan: company.plan, timezone: company.timezone, fiscalStatus: company.fiscal_status, fiscalLabel: company.fiscal_status === 'VERIFIED' ? 'Verificada ante el SAT' : 'Simulado / Desarrollo — no verificada ante el SAT' },
+        company: { id: company.id, code: company.code, rfc: company.rfc, legalName: company.legal_name, plan: company.plan, timezone: company.timezone, fiscalStatus: company.fiscal_status, fiscalLabel: company.fiscal_status === 'VERIFIED' ? 'Verificada ante el SAT' : 'Simulado / Desarrollo — no verificada ante el SAT' },
         centers: all.filter((c) => ctx.accessibleCenterIds.includes(c.id)).map((c) => ({ id: c.id, name: c.name, code: c.code, status: c.status })),
         activeCenterId: ctx.centerId, canSeeAllCenters: ctx.can('centers.all'),
         permissions: [...ctx.permissions].sort(), maxDiscountBp: ctx.maxDiscountBp, sessionId: ctx.sessionId,
@@ -334,7 +395,7 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
   }
 
   return { authenticate, validateRfc, register, login, verifyMfa, logout, sessionInfo, setActiveCenter, listSessions, revokeSession, revokeOtherSessions,
-    forgotPassword, validateResetToken, resetPassword, updateProfile, changePassword, mfaSetup, mfaConfirm, mfaDisable, hashPassword, comparePassword };
+    forgotPassword, validateResetToken, resetPassword, updateProfile, changePassword, mfaSetup, mfaConfirm, mfaDisable, hashPassword, comparePassword, hashPin, mobileLogin, mobileSession, uniqueCompanyCode };
 }
 
 module.exports = { createAuthService };

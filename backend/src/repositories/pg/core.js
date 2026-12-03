@@ -23,12 +23,17 @@ module.exports = function coreRepos(conn) {
   return {
     companies: {
       async create(c) {
-        (await run(`INSERT INTO companies (id,rfc,legal_name,industry,country,timezone,phone,plan,fiscal_status,fiscal_verified_at,status,created_at)
-             VALUES (@id,@rfc,@legalName,@industry,@country,@timezone,@phone,@plan,@fiscalStatus,@fiscalVerifiedAt,'ACTIVE',@createdAt)`,
-          { industry: null, country: null, phone: null, plan: 'Operación', fiscalVerifiedAt: null, createdAt: iso(), ...c, timezone: c.timezone || 'America/Mexico_City' }));
+        (await run(`INSERT INTO companies (id,rfc,legal_name,industry,country,timezone,phone,plan,fiscal_status,fiscal_verified_at,status,created_at,code)
+             VALUES (@id,@rfc,@legalName,@industry,@country,@timezone,@phone,@plan,@fiscalStatus,@fiscalVerifiedAt,'ACTIVE',@createdAt,@code)`,
+          { code: null, industry: null, country: null, phone: null, plan: 'Operación', fiscalVerifiedAt: null, createdAt: iso(), ...c, timezone: c.timezone || 'America/Mexico_City' }));
+        conn.emitted?.push({ kind: 'company', companyId: c.id });   // se replica en Firestore después del COMMIT
         return (await get('SELECT * FROM companies WHERE id=?', c.id));
       },
       async get(id) { return (await get('SELECT * FROM companies WHERE id=?', id)); },
+      async findByCode(code) { return (await get('SELECT * FROM companies WHERE upper(code)=upper(?)', code)); },
+      async setCode(id, code) { const n = (await run('UPDATE companies SET code=? WHERE id=? AND code IS NULL', code, id)).changes; conn.emitted?.push({ kind: 'company', companyId: id }); return n; },
+      async withoutCode() { return (await all('SELECT id FROM companies WHERE code IS NULL ORDER BY created_at')); },
+      async listAll() { return (await all('SELECT * FROM companies ORDER BY created_at')); },
       async findByRfc(rfc) { return (await get('SELECT * FROM companies WHERE rfc=?', rfc)); },
       async update(id, patch) { return update('companies', { id }, patch, ['plan', 'industry', 'country', 'timezone', 'phone', 'status']); },
     },
@@ -96,9 +101,15 @@ module.exports = function coreRepos(conn) {
         (await run(`INSERT INTO users (id,company_id,email,name,phone,password_hash,role_id,status,default_center_id,created_at,updated_at)
              VALUES (@id,@companyId,@email,@name,@phone,@passwordHash,@roleId,@status,@defaultCenterId,@createdAt,@createdAt)`,
           { phone: null, status: 'ACTIVE', defaultCenterId: null, createdAt: t, ...u }));
+        conn.emitted?.push({ kind: 'user', userId: u.id });
         return (await get('SELECT * FROM users WHERE id=?', u.id));
       },
-      async update(companyId, id, patch) { return update('users', { company_id: companyId, id }, { ...patch, updated_at: iso() }, ['name', 'phone', 'email', 'role_id', 'status', 'default_center_id', 'avatar_path', 'updated_at', 'rfc', 'curp', 'license_number', 'license_type', 'license_expires_at']); },
+      async update(companyId, id, patch) { conn.emitted?.push({ kind: 'user', userId: id }); return update('users', { company_id: companyId, id }, { ...patch, updated_at: iso() }, ['name', 'phone', 'email', 'role_id', 'status', 'default_center_id', 'avatar_path', 'updated_at', 'rfc', 'curp', 'license_number', 'license_type', 'license_expires_at']); },
+      /** PIN móvil: guarda el hash y sube `pin_version` (el teléfono cierra su sesión al verlo cambiar). Limpia el bloqueo del PIN. */
+      async setPin(id, hash, at) { conn.emitted?.push({ kind: 'user', userId: id }); (await run('UPDATE users SET pin_hash=?, pin_set_at=?, pin_version=pin_version+1, pin_failed_attempts=0, pin_last_failed_at=NULL, pin_locked_until=NULL, updated_at=? WHERE id=?', hash, at, at, id)); },
+      async clearPin(id, at) { conn.emitted?.push({ kind: 'user', userId: id }); (await run('UPDATE users SET pin_hash=NULL, pin_set_at=NULL, pin_version=pin_version+1, pin_failed_attempts=0, pin_locked_until=NULL, updated_at=? WHERE id=?', at, id)); },
+      async recordPinFailure(id, { failed, lastFailedAt, lockedUntil }) { (await run('UPDATE users SET pin_failed_attempts=?, pin_last_failed_at=?, pin_locked_until=? WHERE id=?', failed, lastFailedAt, lockedUntil, id)); },
+      async bumpPinVersion(id) { conn.emitted?.push({ kind: 'user', userId: id }); (await run('UPDATE users SET pin_version=pin_version+1 WHERE id=?', id)); },
       async setPassword(id, hash) { (await run('UPDATE users SET password_hash=?, failed_attempts=0, last_failed_at=NULL, locked_until=NULL, updated_at=? WHERE id=?', hash, iso(), id)); },
       async recordFailure(id, { failed, lastFailedAt, lockedUntil }) { (await run('UPDATE users SET failed_attempts=?, last_failed_at=?, locked_until=? WHERE id=?', failed, lastFailedAt, lockedUntil, id)); },
       async recordLogin(id, at) { (await run('UPDATE users SET failed_attempts=0, last_failed_at=NULL, locked_until=NULL, last_login_at=? WHERE id=?', at, id)); },

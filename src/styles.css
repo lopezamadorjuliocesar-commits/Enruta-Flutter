@@ -565,3 +565,4 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
   .price-form .add-field button { grid-column: 1 / -1; }
 }
 .tower-sub { margin: 14px 0 6px; color: #22364b; font-size: 12px; }
+.pin-list { margin: 10px 0 14px; } .pin-value { font: 800 22px/1 ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #14497a; user-select: all; }

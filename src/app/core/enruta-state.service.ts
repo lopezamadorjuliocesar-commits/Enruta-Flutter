@@ -53,7 +53,7 @@ export interface Account {
 export interface SimpleRecord {
   id: number; name: string; detail: string; status: string; code?: string; category?: string;
   lat?: number; lng?: number; phone?: string; email?: string; role?: string; operatorId?: number; day?: string;
-  color?: string; stopIds?: number[]; price?: number; refId?: number; uid?: string; revision?: number; reason?: string;
+  pinSet?: boolean; color?: string; stopIds?: number[]; price?: number; refId?: number; uid?: string; revision?: number; reason?: string;
   collected?: number; deposited?: number; date?: string;
 }
 
@@ -96,6 +96,8 @@ export class EnrutaState {
   showContextDialog = false;
   /** Empresa y centro activos: vienen de la sesión del backend (IDs estables), no de textos libres. */
   get companyName(): string { return this.session.info()?.company.legalName ?? ''; }
+  /** Código de Empresa (ENR-XXXX) con el que los repartidores inician sesión en la app móvil. */
+  get companyCode(): string { return this.session.info()?.company.code ?? ''; }
   get centerName(): string { return this.session.activeCenter()?.name ?? ''; }
   settingsModules = [
     { name: 'Preventa', description: 'Pedido anticipado en el punto de venta', enabled: false },
@@ -409,7 +411,7 @@ export class EnrutaState {
     this.persist();
     this.reg = { company: '', rfc: '', postalCode: '', industry: '', country: '', timezone: '', adminName: '', adminEmail: '', phone: '', password: '', confirm: '' };
     this.resetRfcCheck();
-    this.notify(`Empresa registrada. ${info.company.fiscalLabel}.`);
+    this.notify(`Empresa registrada. ${info.company.fiscalLabel}. Tu código de empresa para la app móvil: ${info.company.code ?? "—"}.`);
   }
 
   async sendRecovery(): Promise<void> {
@@ -682,8 +684,24 @@ export class EnrutaState {
 
   private stableId(uuid: string): number { return parseInt(uuid.replace(/-/g, '').slice(0, 12), 16); }
   private userRecord(u: UserDto): SimpleRecord {
-    return { id: this.stableId(u.id), uid: u.id, name: u.name, detail: u.role, status: u.status === 'ACTIVE' ? 'Activo' : 'Inactivo', email: u.email, role: u.role, phone: u.phone ?? undefined };
+    return { id: this.stableId(u.id), uid: u.id, name: u.name, detail: u.role, status: u.status === 'ACTIVE' ? 'Activo' : 'Inactivo', email: u.email, role: u.role, phone: u.phone ?? undefined, pinSet: !!u.hasPin };
   }
+
+  /** Diálogo del PIN móvil recién asignado: es la única vez que se muestra (en el servidor solo queda su hash). */
+  pinDialog: { name: string; email: string; pin: string; code: string } | null = null;
+  async assignPin(record: SimpleRecord): Promise<void> {
+    if (!record.uid) return;
+    try {
+      const r = await this.admin.setUserPin(record.uid); await this.admin.loadUsers();
+      this.pinDialog = { name: record.name, email: record.email ?? '', pin: r.pin, code: this.companyCode };
+    } catch (e) { if (!isCancelled(e)) this.fail(this.session.errorMessage(e, 'No se pudo asignar el PIN.')); }
+  }
+  async removePin(record: SimpleRecord): Promise<void> {
+    if (!record.uid) return;
+    try { const r = await this.admin.clearUserPin(record.uid); await this.admin.loadUsers(); this.notify(`PIN de ${record.name} quitado. Se cerraron ${r.sessionsClosed} sesión(es) móvil(es).`); }
+    catch (e) { if (!isCancelled(e)) this.fail(this.session.errorMessage(e, 'No se pudo quitar el PIN.')); }
+  }
+  closePinDialog(): void { this.pinDialog = null; }
 
   private async saveUser(name: string): Promise<void> {
     const email = this.draftEmail.trim().toLowerCase();
@@ -695,7 +713,9 @@ export class EnrutaState {
       if (!existing) {
         if (!this.validPassword(this.draftPassword)) { this.fail('La contraseña temporal necesita 12 caracteres, una mayúscula y un número.'); return; }
         const info = this.session.info(); const centerIds = info?.activeCenterId ? [info.activeCenterId] : (info?.centers ?? []).map((c) => c.id);
-        await this.admin.createUser({ name, email, phone: this.draftPhone.trim() || undefined, password: this.draftPassword, roleId: role.id, centerIds, defaultCenterId: centerIds[0] });
+        // generatePin: el usuario nace con PIN móvil; se muestra una sola vez en el diálogo.
+        const created = await this.admin.createUser({ name, email, phone: this.draftPhone.trim() || undefined, password: this.draftPassword, roleId: role.id, centerIds, defaultCenterId: centerIds[0], generatePin: true });
+        if (created.pin) this.pinDialog = { name, email, pin: created.pin, code: this.companyCode };
       } else await this.admin.updateUser(existing.id, { name, email, phone: this.draftPhone.trim() || undefined, roleId: role.id });
       await this.admin.loadUsers(); this.modalKind = ''; this.editingId = null; this.userFilter = 'Todos';
       this.notify(`Usuario ${existing ? 'actualizado' : 'creado'}.`);

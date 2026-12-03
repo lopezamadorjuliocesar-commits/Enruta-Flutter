@@ -42,10 +42,21 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     const out = await fleet.syncIngest(device, req.get('idempotency-key'), req.body || {});
     res.status(out.inserted ? 201 : 409).json({ status: out.status });
   }));
+  // Descarga: con la credencial del dispositivo O con la sesión del usuario que inició con código de empresa + correo + PIN.
   router.get(['/v1/sync/pull', '/mobile/v1/sync/pull'], limiter(120, 60_000), wrap(async (req, res) => {
-    const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1];
-    const device = await fleet.deviceFromToken(req.get('x-device-token') || bearer);
-    res.set('Cache-Control', 'no-store').json(await fleet.syncPull(device, req.query.since ? String(req.query.since) : null));
+    const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1]; const deviceHeader = req.get('x-device-token');
+    let actor;
+    try { actor = await fleet.deviceFromToken(deviceHeader || bearer); } catch (e) {
+      if (deviceHeader || !bearer || e.code !== 'DEVICE_REQUIRED') throw e;       // no era un token de dispositivo: se prueba como sesión de usuario
+      const ctx = await auth.authenticate(bearer); actor = { id: null, alias: null, companyId: ctx.companyId, centerIds: ctx.accessibleCenterIds };
+    }
+    res.set('Cache-Control', 'no-store').json(await fleet.syncPull(actor, req.query.since ? String(req.query.since) : null));
+  }));
+  // Inicio de sesión del teléfono: { companyCode, email, pin } → sesión (Bearer) + datos del usuario/empresa + Custom Token de Firebase.
+  router.post('/mobile/v1/auth/login', limiter(config.loginIpMax, 15 * 60_000, 'LOGIN_RATE_LIMITED'), wrap(async (req, res) => {
+    const { ctx, ...out } = await auth.mobileLogin(req.body || {}, meta(req)); const fb = services.firebase; let firebaseToken = null;
+    if (fb?.enabled) { try { firebaseToken = await fb.customToken(ctx); } catch { /* sin Custom Token la app sigue sin tiempo real */ } }
+    res.set('Cache-Control', 'no-store').json({ ok: true, ...out, firebaseToken, firebaseProjectId: fb?.enabled ? fb.projectId : null, apiUrl: config.publicApiUrl });
   }));
   const deviceAuth = (req) => fleet.deviceFromToken(req.get('x-device-token') || /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1]);
   // Firebase para el teléfono: Custom Token (uid = id del dispositivo) con el que la app escucha SU documento en Firestore.
@@ -95,6 +106,8 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   // ---------- autenticadas ----------
   router.use(authed);
   router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true }); }));
+  // Sesión del teléfono: 200 si sigue vigente (con el pinVersion actual); 401 SESSION_REVOKED / USER_INACTIVE si el administrador la cerró.
+  router.get('/mobile/v1/auth/session', wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await auth.mobileSession(req.ctx))));
   router.get('/session', wrap(async (req, res) => res.json(await auth.sessionInfo(req.ctx))));
   // Datos de operador (RFC, CURP, licencia federal) en «Mi perfil»; Carta Porte los consulta para la figura de transporte.
   router.get('/profile/operator', wrap(async (req, res) => res.json(await services.operators.mine(req.ctx))));
@@ -143,6 +156,8 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   // Usuarios, roles y permisos
   router.get('/users', needAny('users.read', 'users.manage'), wrap(async (req, res) => res.json(await admin.users.list(req.ctx))));
   router.post('/users', need('users.manage'), wrap(async (req, res) => res.status(201).json(await admin.users.create(req.ctx, req.body || {}))));
+  router.post('/users/:id/pin', need('users.manage'), wrap(async (req, res) => res.json(await admin.users.setPin(req.ctx, req.params.id, req.body || {}))));
+  router.delete('/users/:id/pin', need('users.manage'), wrap(async (req, res) => res.json(await admin.users.clearPin(req.ctx, req.params.id))));
   router.put('/users/:id', need('users.manage'), wrap(async (req, res) => res.json(await admin.users.update(req.ctx, req.params.id, req.body || {}))));
   router.patch('/users/:id/status', need('users.manage'), wrap(async (req, res) => res.json(await admin.users.setStatus(req.ctx, req.params.id, req.body?.status))));
   router.get('/permissions', wrap(async (_req, res) => res.json(await admin.roles.catalog())));

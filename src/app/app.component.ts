@@ -1,4 +1,5 @@
 import { ValidateFormDirective } from './core/validate-form.directive';
+import { CompanyCodeComponent } from './core/company-code.component';
 import { ChangeDetectionStrategy, Component, HostListener, effect, inject, signal } from '@angular/core';
 import { SessionStore } from './core/session/session.store';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
@@ -42,7 +43,7 @@ import { ContextScreenComponent } from './screens/context-screen.component';
   selector: 'app-root',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ScreenBoundaryComponent, ValidateFormDirective, RouterOutlet],
+  imports: [FormsModule, ScreenBoundaryComponent, ValidateFormDirective, RouterOutlet, CompanyCodeComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })

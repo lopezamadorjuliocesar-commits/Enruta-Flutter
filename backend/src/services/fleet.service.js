@@ -198,12 +198,12 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     const serverTime = t();
     return store.read(async (r) => {
       const company = await r.companies.get(device.companyId);
-      const centerIds = (await r.centers.list(device.companyId)).map((c) => c.id);
+      const centerIds = device.centerIds ?? (await r.centers.list(device.companyId)).map((c) => c.id);   // sesión de usuario: solo sus centros
       const products = (await r.products.list(device.companyId, {})).filter(changed);
       const clients = (await r.clients.list(device.companyId, centerIds, {})).filter(changed);
       return {
         serverTime, full: cutoff === null, company: { id: device.companyId, name: company?.legal_name ?? null },
-        device: { id: device.id, alias: device.alias },
+        device: { id: device.id ?? null, alias: device.alias ?? null },
         products: products.map((p) => ({ id: p.id, sku: p.sku, name: p.name, category: p.category || '', presentation: p.unit || p.description || '', priceCents: p.price_cents ?? 0, active: p.status === 'ACTIVE' })),
         clients: clients.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone || '', address: c.address || '', lat: c.lat ?? null, lng: c.lng ?? null, active: c.status === 'ACTIVE' })),
       };
