@@ -2,7 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter/foundation.dart';
+
 import '../../app/providers.dart';
+import '../../services/device_link_service.dart';
+import '../../services/remote_auth_service.dart';
+import '../../domain/entities.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/tokens.dart';
@@ -13,7 +18,8 @@ import '../../data/seed/demo_seed.dart';
 import '../../domain/enums.dart';
 import '../../domain/errors.dart';
 
-/// A-03 · Acceso: valida empresa, usuario y PIN contra las cuentas locales.
+/// A-03 · Acceso con **código de empresa + correo + PIN de 4 dígitos**. Con servidor configurado se valida contra la API pública
+/// (PostgreSQL) desde cualquier red y se guarda la sesión; sin conexión entra solo una cuenta ya sincronizada; sin servidor (demo) usa las cuentas locales.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key, this.prefillUser});
   final String? prefillUser;
@@ -24,6 +30,8 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginState extends ConsumerState<LoginScreen> {
   final _company = TextEditingController();
   final _user = TextEditingController();
+  final _server = TextEditingController();
+  String? _notice;
   String _pin = '';
   String? _error;
   bool _busy = false;
@@ -33,6 +41,12 @@ class _LoginState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _user.text = widget.prefillUser ?? '';
+    ref.read(dbProvider).getSetting('login.notice').then((v) async {
+      // Aviso de por qué se cerró la sesión (el administrador cambió el PIN, desactivó al usuario…); se muestra una sola vez.
+      if (v == null) return;
+      await ref.read(dbProvider).setSetting('login.notice', null);
+      if (mounted) setState(() => _notice = v);
+    });
     ref.read(dbProvider).getSetting('login.company').then((v) {
       if (mounted && v != null && _company.text.isEmpty) {
         setState(() => _company.text = v);
@@ -44,6 +58,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
   void dispose() {
     _company.dispose();
     _user.dispose();
+    _server.dispose();
     super.dispose();
   }
 
@@ -67,9 +82,29 @@ class _LoginState extends ConsumerState<LoginScreen> {
     try {
       final permissionsSeen = await db.getSetting('permissions.seen') != null;
       final company = _company.text.trim().toUpperCase();
-      final user = await ref
-          .read(sessionProvider.notifier)
-          .login(_company.text, _user.text, pin);
+      final notifier = ref.read(sessionProvider.notifier);
+      final typed = _server.text.trim();
+      String? base = ref.read(apiBaseProvider);
+      if (base == null && typed.isNotEmpty) {
+        final origin = normalizeApiOrigin(typed, allowInsecureHttp: kDebugMode);
+        if (origin == null) throw const AuthException('auth.server', 'La URL del servidor no es válida. Debe empezar con https://');
+        base = '$origin/api';
+      }
+      AppUser user;
+      if (base == null) {
+        user = await notifier.login(_company.text, _user.text, pin); // sin servidor: cuentas locales (demostración)
+      } else {
+        try {
+          user = await notifier.loginRemote(_company.text, _user.text, pin, apiBase: base);
+        } on RemoteAuthException catch (e) {
+          // El servidor respondió que no (PIN cambiado, usuario desactivado, bloqueo…): NO se cae a la cuenta local.
+          throw AuthException('auth.remote', e.message);
+        } on RemoteUnavailable catch (e) {
+          // Sin Internet: solo entra una cuenta que ya se sincronizó antes en este teléfono.
+          if (!await ref.read(remoteAccountRepoProvider).hasSyncedAccount(_company.text, _user.text)) throw AuthException('auth.offline', '${e.message} La primera vez necesitas conexión para iniciar sesión.');
+          user = await notifier.login(_company.text, _user.text, pin);
+        }
+      }
       await db.setSetting('login.company', company);
       router.go(
         user.role == UserRole.driver
@@ -144,7 +179,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                       Text(
-                        'Entra a tu cuenta de conductor o negocio',
+                        'Entra con tu código de empresa, correo y PIN',
                         style: TextStyle(
                           color: AppColors.textOnDark,
                           height: 1.3,
@@ -173,6 +208,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
                       onChanged: (_) => setState(() => _error = null),
                       decoration: const InputDecoration(
                         labelText: 'Código de empresa',
+                        hintText: 'ENR-XXXX',
                         prefixIcon: Icon(Icons.business),
                       ),
                     ),
@@ -180,15 +216,34 @@ class _LoginState extends ConsumerState<LoginScreen> {
                     TextField(
                       controller: _user,
                       autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.done,
-                      autofillHints: const [AutofillHints.username],
+                      autofillHints: const [AutofillHints.email, AutofillHints.username],
                       onChanged: (_) => setState(() => _error = null),
                       decoration: const InputDecoration(
-                        labelText: 'Usuario',
-                        hintText: 'ej. jperez',
-                        prefixIcon: Icon(Icons.person),
+                        labelText: 'Correo electrónico',
+                        hintText: 'tu@correo.com',
+                        prefixIcon: Icon(Icons.alternate_email),
                       ),
                     ),
+                    if (ref.watch(apiBaseProvider) == null) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _server,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.done,
+                        onChanged: (_) => setState(() => _error = null),
+                        decoration: const InputDecoration(
+                          labelText: 'Servidor (solo la primera vez)',
+                          hintText: 'https://api.tu-dominio.com',
+                          helperText: 'Te lo da tu administrador. Vacío = cuentas locales de demostración.',
+                          prefixIcon: Icon(Icons.cloud_outlined),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     const SectionTitle('PIN de 4 dígitos'),
                     const SizedBox(height: 8),
@@ -201,6 +256,10 @@ class _LoginState extends ConsumerState<LoginScreen> {
                         error: _error != null,
                       ),
                     ),
+                    if (_notice != null) ...[
+                      const SizedBox(height: 12),
+                      InfoBanner(_notice!, tone: Tone.warning),
+                    ],
                     Reveal(
                       visible: _error != null,
                       child: Padding(
@@ -250,7 +309,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     const InfoBanner(
-                      'Funciona sin conexión: las cuentas se validan en este dispositivo.',
+                      'Con Internet se valida con tu empresa desde cualquier red; sin conexión entra tu cuenta ya sincronizada.',
                       tone: Tone.success,
                       icon: Icons.offline_bolt,
                     ),

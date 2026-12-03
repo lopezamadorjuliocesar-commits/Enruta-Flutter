@@ -199,3 +199,19 @@ Todo es **opcional**: sin Firebase (o en web) la app funciona igual con «Descar
 | `sync/live_sync.dart`, `sync/pull_controller.dart` | Orquestan lo anterior y una única descarga a la vez. Estado visible en *Sincronización → Tiempo real (Firebase)*. |
 
 El panel avisa al teléfono cuando: se publica/asigna una ruta, se cancela, cambian precios/catálogo/clientes, se publica configuración o se desvincula el dispositivo.
+
+
+## Acceso: código de empresa + correo + PIN de 4 dígitos
+
+El administrador comparte tres datos desde el panel web: el **código de empresa** (`ENR-XXXX`, en la barra lateral, *Mi perfil*, *Marca* y *Parámetros*), el **correo** del usuario y su **PIN** (se asigna en *Usuarios y roles → 🔑*, y solo se muestra una vez).
+
+| Pieza | Qué hace |
+|---|---|
+| `features/auth/login_screen.dart` | Tres datos: código (mayúsculas), correo y PIN enmascarado. Con servidor configurado valida contra `POST /api/mobile/v1/auth/login` (PostgreSQL) desde cualquier red; la primera vez pide la URL del servidor si no viene de compilación (`ENRUTA_API_BASE_URL`) ni del QR. Sin servidor (demo) usa las cuentas locales. |
+| `services/remote_auth_service.dart` | Login, `GET /mobile/v1/auth/session` (¿sigue vigente?), Custom Token de Firebase del usuario, logout. |
+| `services/secure_store.dart` | El token y el perfil remoto viven en el almacenamiento seguro del sistema (Keystore/Keychain). |
+| `data/repositories/remote_account_repository.dart` | Refleja empresa y usuario del servidor en SQLite (ids del servidor) para que el resto de la app, offline-first, use la misma sesión. El PIN solo se guarda como hash local. |
+| `sync/remote_session_guard.dart`, `sync/live_sync.dart` | Si el administrador **cambia el PIN, desactiva al usuario o revoca la sesión**, la app cierra la sesión y pide volver a entrar: al abrir/volver a la app, cada 5 min y al instante por Firestore (`empresas/{id}/usuarios/{uid}`: `activo` / `pinVersion`). |
+| `sync/pull_controller.dart` | La descarga de catálogo y clientes usa la **sesión del usuario** (`Bearer`), sin necesidad de vincular el dispositivo por QR. |
+
+Sin Internet entra solo una cuenta que ya se sincronizó antes en ese teléfono (PIN local); si el servidor responde que no, **no** se cae a la cuenta local.

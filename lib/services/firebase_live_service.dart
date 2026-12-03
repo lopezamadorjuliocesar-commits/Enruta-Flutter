@@ -9,6 +9,7 @@ import '../data/db/app_database.dart';
 import '../sync/live_logic.dart';
 import 'device_api.dart';
 import 'device_link_service.dart';
+import 'remote_auth_service.dart';
 
 /// Tiempo real con Firebase para el teléfono vinculado (todo opcional: sin Firebase la app sigue con descarga manual/al abrir):
 ///  · Firestore `empresas/{empresa}/dispositivos/{deviceId}` (Custom Token del backend, uid = id del dispositivo): lee SOLO su documento.
@@ -20,6 +21,7 @@ class FirebaseLiveService {
   static const versionKey = 'remote.data_version';
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _doc;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _companyDoc;
   StreamSubscription<String>? _tokenRefresh;
   StreamSubscription<RemoteMessage>? _foreground;
 
@@ -32,6 +34,44 @@ class FirebaseLiveService {
     await stop();
     await _startFirestore(endpoint, db, onPull, onRevoked);
     await _startMessaging(endpoint, onPull, onRevoked);
+  }
+
+  /// Sesión con código de empresa + correo + PIN: entra con el Custom Token del usuario (uid = id del usuario) y escucha
+  /// `empresas/{id}/usuarios/{uid}` (acceso: activo / pinVersion; avisos propios) y `empresas/{id}` (avisos de empresa: precios, catálogo, config).
+  Future<void> startUser(
+    RemoteSession s, {
+    required String customToken,
+    required AppDatabase db,
+    required Future<void> Function(String reason) onPull,
+    required Future<void> Function() onEnded,
+  }) async {
+    await stop();
+    try {
+      await FirebaseAuth.instance.signInWithCustomToken(customToken);
+      final fs = FirebaseFirestore.instance;
+      _doc = fs.doc('empresas/${s.companyId}/usuarios/${s.userId}').snapshots().listen((snap) async {
+        final last = await db.getSetting('$versionKey.user');
+        final data = snap.data();
+        switch (signalFromUserDoc(data?.cast<String, Object?>(), pinVersion: s.pinVersion, lastSeenVersion: last)) {
+          case LiveSignal.revoked:
+            await onEnded();
+          case LiveSignal.pull:
+            await db.setSetting('$versionKey.user', data!['datosVersion'] as String);
+            await onPull('firestore.usuario');
+          case LiveSignal.none:
+            break;
+        }
+      }, onError: (Object _) {});
+      _companyDoc = fs.doc('empresas/${s.companyId}').snapshots().listen((snap) async {
+        final v = snap.data()?['datosVersion'];
+        if (v is! String || v.isEmpty) return;
+        if (v == await db.getSetting('$versionKey.company')) return;
+        await db.setSetting('$versionKey.company', v);
+        await onPull('firestore.empresa');
+      }, onError: (Object _) {});
+    } on Exception {
+      // Sin Firestore la app sigue: descarga manual, al abrir y comprobación periódica de la sesión.
+    }
   }
 
   Future<void> _startFirestore(RemoteEndpoint e, AppDatabase db, Future<void> Function(String) onPull, Future<void> Function() onRevoked) async {
@@ -82,9 +122,11 @@ class FirebaseLiveService {
 
   Future<void> stop() async {
     await _doc?.cancel();
+    await _companyDoc?.cancel();
     await _tokenRefresh?.cancel();
     await _foreground?.cancel();
-    _doc = _tokenRefresh = _foreground = null;
+    _doc = _companyDoc = null;
+    _tokenRefresh = _foreground = null;
   }
 }
 

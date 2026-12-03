@@ -8,6 +8,7 @@ import '../core/theme/app_theme.dart';
 import '../services/tracking_controller.dart';
 import '../sync/live_sync.dart';
 import '../sync/pull_controller.dart';
+import '../sync/remote_session_guard.dart';
 import '../sync/sync_controller.dart';
 import 'providers.dart';
 
@@ -55,7 +56,11 @@ class _EnRutaAppState extends ConsumerState<EnRutaApp>
         ref.read(bootstrapProvider).done) {
       unawaited(ref.read(syncControllerProvider.notifier).flush());
       // Al abrir/volver a la app, si está vinculada, se descargan los cambios que el panel publicó mientras estaba cerrada.
-      if (ref.read(remoteEndpointProvider) != null) unawaited(ref.read(pullControllerProvider).run());
+      unawaited(() async {
+        // Con sesión remota: primero se comprueba que el administrador no la haya cerrado; luego se descarga.
+        if (!await ref.read(remoteSessionGuardProvider).verify()) return;
+        if (ref.read(remoteEndpointProvider) != null || ref.read(remoteSessionProvider) != null) await ref.read(pullControllerProvider).run();
+      }());
     }
   }
 

@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../services/device_link_service.dart';
 import '../services/firebase_live_service.dart';
+import '../services/remote_auth_service.dart';
 import 'pull_controller.dart';
+import 'remote_session_guard.dart';
 
 /// ¿Firebase quedó inicializado en el arranque? (`main.dart` lo sobrescribe). Por omisión falso: las pruebas y las
 /// compilaciones sin `google-services.json` funcionan igual, solo sin tiempo real.
@@ -22,43 +24,69 @@ class LiveSyncState {
 
 final liveSyncProvider = NotifierProvider<LiveSyncController, LiveSyncState>(LiveSyncController.new);
 
-/// Mientras el teléfono esté vinculado y Firebase disponible: escucha su documento en Firestore y los mensajes FCM; al recibir un aviso
-/// del panel (precios, catálogo, rutas, configuración) descarga los datos; si el panel lo desvincula, borra la credencial local.
+/// Tiempo real mientras haya sesión (código de empresa + correo + PIN) o un dispositivo vinculado por QR, y Firebase disponible:
+///  · con sesión: escucha `empresas/{id}/usuarios/{uid}` y `empresas/{id}` → descarga ante avisos del panel y cierra la sesión si el
+///    administrador cambia el PIN o desactiva al usuario;
+///  · solo dispositivo: escucha su documento y FCM (como antes).
+/// Además, con sesión comprueba cada 5 min contra el servidor que siga vigente (cubre el caso sin Firebase).
 class LiveSyncController extends Notifier<LiveSyncState> {
+  String? _key;
+  Timer? _timer;
+
   @override
   LiveSyncState build() {
     final service = ref.read(firebaseLiveServiceProvider); // no se puede usar `ref` dentro de onDispose
-    ref.onDispose(() => unawaited(service.stop()));
-    ref.listen<RemoteEndpoint?>(remoteEndpointProvider, (prev, next) {
-      if (next == null) {
-        unawaited(_stop('Sin vincular'));
-      } else if (prev?.deviceToken != next.deviceToken) {
-        unawaited(_start(next));
-      }
-    }, fireImmediately: true);
-    return const LiveSyncState('Sin vincular');
+    ref.onDispose(() {
+      _timer?.cancel();
+      unawaited(service.stop());
+    });
+    ref.listen<RemoteSession?>(remoteSessionProvider, (_, _) => unawaited(_reconcile()));
+    ref.listen<RemoteEndpoint?>(remoteEndpointProvider, (_, _) => unawaited(_reconcile()));
+    Future.microtask(_reconcile);
+    return const LiveSyncState('Sin sesión');
   }
 
-  Future<void> _stop(String label) async {
-    await ref.read(firebaseLiveServiceProvider).stop();
-    if (ref.mounted) state = LiveSyncState(label);
-  }
-
-  Future<void> _start(RemoteEndpoint e) async {
+  Future<void> _reconcile() async {
+    if (!ref.mounted) return;
+    final session = ref.read(remoteSessionProvider);
+    final device = ref.read(remoteEndpointProvider);
+    final key = session != null ? 'u:${session.token}' : (device != null ? 'd:${device.deviceToken}' : null);
+    if (key == _key) return;
+    _key = key;
+    _timer?.cancel();
+    _timer = null;
+    final service = ref.read(firebaseLiveServiceProvider);
+    if (key == null) {
+      await service.stop();
+      if (ref.mounted) state = const LiveSyncState('Sin sesión');
+      return;
+    }
+    if (session != null) {
+      _timer = Timer.periodic(const Duration(minutes: 5), (_) => unawaited(ref.read(remoteSessionGuardProvider).verify()));
+    }
     if (kIsWeb || !ref.read(firebaseReadyProvider)) {
-      state = const LiveSyncState('Firebase no disponible en este equipo');
+      if (ref.mounted) state = const LiveSyncState('Firebase no disponible en este equipo');
       return;
     }
     try {
-      await ref.read(firebaseLiveServiceProvider).start(
-            e,
-            db: ref.read(dbProvider),
-            onPull: (_) async {
-              await ref.read(pullControllerProvider).run();
-            },
-            onRevoked: () => ref.read(remoteEndpointProvider.notifier).clear(ref.read(dbProvider)),
-          );
+      final db = ref.read(dbProvider);
+      Future<void> pull(String _) async {
+        await ref.read(pullControllerProvider).run();
+      }
+
+      if (session != null) {
+        final token = await ref.read(remoteAuthServiceProvider).firebaseToken(session);
+        if (token == null) {
+          if (ref.mounted) state = const LiveSyncState('El servidor no tiene Firebase activo');
+          return;
+        }
+        await service.startUser(session, customToken: token, db: db, onPull: pull, onEnded: () => ref.read(remoteSessionGuardProvider).endNow());
+      } else {
+        await service.start(device!, db: db, onPull: pull, onRevoked: () => ref.read(remoteEndpointProvider.notifier).clear(db));
+      }
       if (ref.mounted) state = const LiveSyncState('Conectado en tiempo real', active: true);
+    } on RemoteAuthException catch (e) {
+      if (e.sessionEnded) await ref.read(remoteSessionGuardProvider).endNow();
     } on Object {
       if (ref.mounted) state = const LiveSyncState('No se pudo conectar el tiempo real');
     }

@@ -80,7 +80,7 @@ class AuthRepository {
   Future<AppUser> login(String companyCode, String username, String pin) async {
     final company = await companyByCode(companyCode);
     if (company == null) throw const AuthException('auth.company', 'Código de empresa no encontrado.');
-    final rows = await _db.query('users', where: 'company_id = ? AND username = ?', whereArgs: [company.id, username.trim()]);
+    final rows = await _db.query('users', where: 'company_id = ? AND (username = ? OR email = ?)', whereArgs: [company.id, username.trim(), username.trim()]);
     if (rows.isEmpty) throw const AuthException('auth.credentials', 'Usuario o PIN incorrectos.');
     final row = rows.first;
     final user = userFromRow(row);

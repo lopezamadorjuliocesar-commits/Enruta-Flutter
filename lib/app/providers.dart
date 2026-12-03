@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -24,6 +25,9 @@ import '../data/seed/demo_seed.dart';
 import '../domain/entities.dart';
 import '../domain/enums.dart';
 import '../services/device_link_service.dart';
+import '../services/remote_auth_service.dart';
+import '../services/secure_store.dart';
+import '../data/repositories/remote_account_repository.dart';
 import '../services/device_service.dart';
 import '../services/position_uplink.dart';
 import '../services/file_store.dart';
@@ -170,6 +174,8 @@ class BootstrapNotifier extends Notifier<BootState> {
       final onboarding = await db.getSetting('onboarding.done') == '1';
       await ref.read(sessionProvider.notifier).restore(db);
       await ref.read(remoteEndpointProvider.notifier).restore(db);
+      await ref.read(savedApiBaseProvider.notifier).restore(db);
+      await ref.read(remoteSessionProvider.notifier).restore();
 
       state = state.copyWith(step: 4, label: 'Revisando archivos y cola de sincronización…');
       final evidence = EvidenceRepository(db, files);
@@ -236,6 +242,62 @@ final financeRepoProvider = Provider((ref) => FinanceRepository(ref.watch(dbProv
 final closingRepoProvider = Provider((ref) => ClosingRepository(ref.watch(dbProvider), ref.watch(workdayRepoProvider)));
 final fieldRepoProvider = Provider((ref) => FieldRepository(ref.watch(dbProvider), ref.watch(evidenceRepoProvider)));
 final outboxRepoProvider = Provider((ref) => OutboxRepository(ref.watch(dbProvider)));
+// ───────── Sesión con el servidor (código de empresa + correo + PIN) ─────────
+
+final secureStoreProvider = Provider<SecureStore>((ref) => SecureStore(ref.watch(dbProvider)));
+final remoteAuthServiceProvider = Provider<RemoteAuthService>((_) => const RemoteAuthService());
+final remoteAccountRepoProvider = Provider((ref) => RemoteAccountRepository(ref.watch(dbProvider), ref.watch(pinHasherProvider)));
+
+/// Sesión vigente con el servidor (null = sin sesión remota: cuentas locales de demostración). El token vive en el almacenamiento seguro.
+final remoteSessionProvider = NotifierProvider<RemoteSessionNotifier, RemoteSession?>(RemoteSessionNotifier.new);
+
+class RemoteSessionNotifier extends Notifier<RemoteSession?> {
+  static const _key = 'remote_session';
+
+  @override
+  RemoteSession? build() => null;
+
+  Future<void> restore() async {
+    final raw = await ref.read(secureStoreProvider).read(_key);
+    if (raw == null) return;
+    try {
+      state = RemoteSession.tryFromJson(jsonDecode(raw));
+    } on FormatException {
+      state = null;
+    }
+  }
+
+  Future<void> save(RemoteSession s) async {
+    await ref.read(secureStoreProvider).write(_key, jsonEncode(s.toJson()));
+    state = s;
+  }
+
+  Future<void> clear() async {
+    await ref.read(secureStoreProvider).delete(_key);
+    state = null;
+  }
+}
+
+/// URL pública guardada la primera vez que se inicia sesión (cuando no hay una configurada en compilación ni QR de vinculación).
+final savedApiBaseProvider = NotifierProvider<SavedApiBaseNotifier, String?>(SavedApiBaseNotifier.new);
+
+class SavedApiBaseNotifier extends Notifier<String?> {
+  static const key = 'auth.api_base';
+  @override
+  String? build() => null;
+  Future<void> restore(AppDatabase db) async => state = await db.getSetting(key);
+  Future<void> save(AppDatabase db, String base) async {
+    await db.setSetting(key, base);
+    state = base;
+  }
+}
+
+/// Servidor al que habla la app: sesión remota → dispositivo vinculado por QR → URL de compilación → la guardada. Null = sin servidor.
+final apiBaseProvider = Provider<String?>((ref) {
+  if (kIsWeb) return null;
+  return ref.watch(remoteSessionProvider)?.apiBase ?? ref.watch(remoteEndpointProvider)?.baseUrl ?? AppConfig.syncBaseUrl ?? ref.watch(savedApiBaseProvider);
+});
+
 /// Envío de la ubicación del teléfono a la API pública (si está vinculado). Una instancia: conserva el buffer entre posiciones.
 final positionUplinkProvider = Provider<PositionUplink>((ref) => PositionUplink(
       endpoint: () => ref.read(remoteEndpointProvider),
@@ -290,6 +352,30 @@ class SessionController extends Notifier<SessionState> {
     return user;
   }
 
+  /// Acceso real: código de empresa + correo + PIN contra el servidor público (PostgreSQL), desde cualquier red.
+  /// Refleja la cuenta en SQLite (con los ids del servidor) y abre la misma sesión local que usa el resto de la app.
+  Future<AppUser> loginRemote(String company, String email, String pin, {String? apiBase}) async {
+    final base = apiBase ?? ref.read(apiBaseProvider);
+    if (base == null) throw const RemoteUnavailable('No hay servidor configurado.');
+    final db = ref.read(dbProvider);
+    final s = await ref.read(remoteAuthServiceProvider).login(base, companyCode: company, email: email, pin: pin);
+    await ref.read(remoteAccountRepoProvider).upsert(s, pin);
+    await ref.read(savedApiBaseProvider.notifier).save(db, s.apiBase);
+    // Primero la sesión local (rechaza roles que no usan la app); solo entonces se guarda la remota.
+    final user = await login(s.companyCode, s.email, pin);
+    await ref.read(remoteSessionProvider.notifier).save(s);
+    await db.setSetting('remote.company_id', s.companyId);
+    return user;
+  }
+
+  /// El administrador cerró la sesión (PIN nuevo, usuario desactivado, sesión revocada): se limpia todo y se exige volver a entrar.
+  Future<void> endRemote(String reason) async {
+    final db = ref.read(dbProvider);
+    await db.setSetting('login.notice', reason);
+    await ref.read(remoteSessionProvider.notifier).clear();
+    await logout();
+  }
+
   /// Relee datos de perfil tras editarlos.
   Future<void> refresh() async {
     final id = state.user?.id;
@@ -297,6 +383,11 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> logout() async {
+    final remote = ref.read(remoteSessionProvider);
+    if (remote != null) {
+      unawaited(ref.read(remoteAuthServiceProvider).logout(remote));
+      await ref.read(remoteSessionProvider.notifier).clear();
+    }
     await ref.read(authRepoProvider).logout();
     state = const SessionState();
   }
