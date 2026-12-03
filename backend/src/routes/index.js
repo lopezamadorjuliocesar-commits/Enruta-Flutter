@@ -214,9 +214,10 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
 
   // Contrato móvil v1 (repartidor): requiere sesión de usuario + credencial de dispositivo vinculado (X-Device-Token)
   const deviceGuard = wrap(async (req, _res, next) => {
-    const d = await fleet.deviceFromToken(req.get('x-device-token'));
-    if (d.companyId !== req.ctx.companyId) throw new (require('../utils/errors').HttpError)(403, 'DEVICE_REQUIRED', 'Este dispositivo pertenece a otra empresa.');
-    if (d.driverEmail && d.driverEmail !== req.ctx.email.toLowerCase()) throw new (require('../utils/errors').HttpError)(403, 'DEVICE_DRIVER_MISMATCH', `Este dispositivo está asignado a ${d.driverName}.`);
+    // Sesión del teléfono iniciada con código de empresa + correo + PIN: el usuario ya está identificado, no hace falta vincular el dispositivo por QR.
+    const d = req.ctx.sessionKind === 'mobile' ? null : await fleet.deviceFromToken(req.get('x-device-token'));
+    if (d && d.companyId !== req.ctx.companyId) throw new (require('../utils/errors').HttpError)(403, 'DEVICE_REQUIRED', 'Este dispositivo pertenece a otra empresa.');
+    if (d && d.driverEmail && d.driverEmail !== req.ctx.email.toLowerCase()) throw new (require('../utils/errors').HttpError)(403, 'DEVICE_DRIVER_MISMATCH', `Este dispositivo está asignado a ${d.driverName}.`);
     // Versión mínima de la app (parámetro heredado): 426 si el cliente es más viejo o no declara su versión.
     const eff = await cfg.effective(req.ctx, { userId: req.ctx.userId, centerId: req.ctx.centerId || undefined });
     const min = eff.values.min_client_version; const have = req.get('x-client-version');
@@ -233,7 +234,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.post('/mobile/v1/visits/:id/assets/:action', ...field, idempotency, wrap(async (req, res) => res.status(201).json(await execution.assetAction(req.ctx, req.params.id, req.params.action, req.body || {}))));
   router.get('/mobile/v1/incident-reasons', ...field, (_req, res) => res.json(execution.incidentCatalog()));
   router.get('/mobile/v1/config', ...field, wrap(async (req, res) => res.json(await cfg.forDevice(req.ctx))));
-  router.post('/mobile/v1/config/ack', ...field, wrap(async (req, res) => res.json(await cfg.ack(req.ctx, req.device.id, req.body?.version))));
+  router.post('/mobile/v1/config/ack', ...field, wrap(async (req, res) => res.json(req.device ? await cfg.ack(req.ctx, req.device.id, req.body?.version) : { ok: true })));
   router.post('/mobile/v1/routes/:id/stops/:clientId/arrive', ...field, idempotency, wrap(async (req, res) => res.status(201).json(await execution.arrive(req.ctx, req.params.id, req.params.clientId, req.body || {}))));
   router.post('/mobile/v1/routes/:id/stops/:clientId/skip', ...field, idempotency, wrap(async (req, res) => res.json(await execution.skip(req.ctx, req.params.id, req.params.clientId, req.body || {}))));
   router.post('/mobile/v1/visits/:id/delivery', ...field, idempotency, wrap(async (req, res) => res.status(201).json(await execution.delivery(req.ctx, req.params.id, req.body || {}))));
@@ -242,6 +243,9 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.post('/mobile/v1/visits/:id/close', ...field, idempotency, wrap(async (req, res) => res.json(await execution.closeVisit(req.ctx, req.params.id))));
   router.post('/mobile/v1/routes/:id/finish', ...field, idempotency, wrap(async (req, res) => res.json(await execution.finish(req.ctx, req.params.id))));
   router.post('/mobile/v1/incidents', ...field, idempotency, wrap(async (req, res) => res.status(201).json(await execution.incident(req.ctx, req.body || {}))));
+  // Inventario a bordo y corte del día (en vivo), solo de rutas del propio operador.
+  router.get('/mobile/v1/routes/:id/load', ...field, wrap(async (req, res) => res.json(await execution.liveSummary(req.ctx, req.params.id))));
+  router.get('/mobile/v1/routes/:id/summary', ...field, wrap(async (req, res) => res.json(await execution.liveSummary(req.ctx, req.params.id))));
   router.post('/mobile/v1/positions', ...field, wrap(async (req, res) => res.json(await tracking.ingest(req.ctx, req.body?.routeId, req.body?.positions))));
 
   // Panel: ejecución de una ruta, evidencias, torre de control y simulador

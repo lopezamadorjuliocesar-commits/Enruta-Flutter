@@ -75,7 +75,7 @@ function createAuthService({ config, store, queue, adapters, clock, bus }) {
     const centerId = s.center_id && ids.includes(s.center_id) ? s.center_id : null;   // null = todos los centros accesibles
     const perms = new Set(permissions);
     return {
-      userId: user.id, name: user.name, email: user.email, companyId: user.company_id, centerId, accessibleCenterIds: ids, sessionId: s.id,
+      userId: user.id, name: user.name, email: user.email, companyId: user.company_id, centerId, accessibleCenterIds: ids, sessionId: s.id, sessionKind: s.kind || 'web',
       permissions: perms, roleId: role.id, roleName: role.name, maxDiscountBp: role.max_discount_bp, company, ip: null,
       can: (code) => perms.has(code),
     };

@@ -306,6 +306,19 @@ function createExecutionService({ store, clock, bus, files, config, queue }) {
       emit(ctx, out.route, 'finished'); return { status: 'COMPLETED', summary: out.summary };
     },
 
+    /** Corte e inventario a bordo en vivo (ruta del propio operador): resumen de la jornada, cobros esperados por método y carga del camión. */
+    async liveSummary(ctx, routeId) {
+      return store.read(async (r) => {
+        const route = await operatorRoute(r, ctx, routeId, { requireStarted: false });
+        const summary = await this.routeSummary(r, routeId);
+        const load = (await r.loads.list(routeId)).map((l) => ({ productId: l.product_id, product: l.product_name, sku: l.sku, loaded: l.qty_loaded, sold: l.qty_sold, returned: l.qty_returned, remaining: l.qty_loaded - l.qty_sold - l.qty_returned }));
+        const stops = await r.routes.stops(routeId); const visits = await r.visits.listByRoute(routeId);
+        const closed = visits.filter((v) => v.status !== 'OPEN').length;
+        return { route: { id: route.id, name: route.name, status: route.status }, summary, load, stops: { total: stops.length, done: closed, pending: stops.length - closed },
+          cashCents: summary.byMethod.CASH ?? 0, otherCents: (summary.byMethod.TRANSFER ?? 0) + (summary.byMethod.CARD ?? 0) };
+      });
+    },
+
     async routeSummary(r, routeId) {
       const visits = await r.visits.listByRoute(routeId); const s = { delivered: 0, partial: 0, failed: 0, skipped: 0, totalCents: 0, collectedCents: 0, byMethod: {} };
       for (const v of visits) { if (v.status === 'SKIPPED') { s.skipped++; continue; } const d = await r.deliveries.byVisit(v.id); if (d) { s[d.status.toLowerCase()]++; s.totalCents += d.total_cents; } }
