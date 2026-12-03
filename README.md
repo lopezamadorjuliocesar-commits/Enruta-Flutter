@@ -40,3 +40,6 @@ npm run e2e:portal      # portal de negocios: registro, aprobación, pedir, pedi
 - `src/app/portal/` — portal de negocios; `src/app/operator/` — datos de operador para la Carta Porte.
 - `backend/sql/legacy-postgres-schema.sql` — esquema PostgreSQL anterior (solo referencia histórica).
 - `lib/`, `android/`, `ios/`, `web/`, `test/` (Dart) — app móvil Flutter (independiente del panel).
+
+> **Rama `auditoria-movil`: panel web (Angular) + backend (Node.js, PostgreSQL, Firebase).** La app móvil Android (Flutter) vive en la rama
+> **`EnRuta-movil`** y se conecta a este backend por su URL pública HTTPS (`PUBLIC_API_URL`), desde la misma red o desde redes distintas.
