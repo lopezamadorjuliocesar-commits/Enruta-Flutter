@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/providers.dart';
 import '../../app/queries.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/tokens.dart';
@@ -34,6 +36,7 @@ class SyncStatusScreen extends ConsumerWidget {
     final s = ref.watch(syncControllerProvider);
     final entries = ref.watch(outboxEntriesProvider);
     final net = s.networkOnline;
+    final linked = ref.watch(remoteEndpointProvider);
 
     Widget status(
       IconData icon,
@@ -71,6 +74,21 @@ class SyncStatusScreen extends ConsumerWidget {
               'Guardados',
               Tone.success,
               '${s.counts.pending} pendiente(s) de envío · ${s.counts.rejected} rechazada(s) · ${s.counts.acknowledged} confirmada(s).',
+            ),
+            ListRow(
+              leading: Icon(
+                Icons.qr_code_scanner,
+                color: linked == null ? AppColors.textSecondary : AppColors.success,
+              ),
+              title: 'Vinculación con el panel',
+              subtitle: linked == null
+                  ? 'Escanea el QR del panel web (Dispositivos) para sincronizar desde cualquier red: datos móviles o Wi-Fi.'
+                  : '${linked.alias ?? 'Dispositivo vinculado'} · ${linked.baseUrl}',
+              trailing: StatusBadge(
+                linked == null ? 'Sin vincular' : 'Vinculado',
+                tone: linked == null ? Tone.neutral : Tone.success,
+              ),
+              onTap: () => context.push('/sync/vincular'),
             ),
             status(
               Icons.dns_outlined,

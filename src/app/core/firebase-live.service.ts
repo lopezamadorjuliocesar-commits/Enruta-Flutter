@@ -9,6 +9,9 @@ export interface FirebaseWebConfig { apiKey: string; authDomain: string; project
 /** Documento empresas/{empresa}/posiciones/{ruta} que replica el backend (ver backend/src/integrations/firebase.js). */
 export interface FirestorePosition { routeId: string; lat: number; lng: number; source: 'REAL' | 'SIMULATED'; recordedAt: string; centroId: string | null }
 
+/** Documento empresas/{empresa}/vinculaciones/{jti}: estado del QR (el secreto del QR nunca se replica). */
+export interface FirestoreLinkState { estado: 'pending' | 'linked'; deviceId?: string; alias?: string; expiraEn?: string }
+
 export type FirebaseState = 'OFF' | 'CONNECTING' | 'LIVE' | 'ERROR';
 
 /**
@@ -55,6 +58,24 @@ export class FirebaseLive {
       this.state.set('ERROR'); this.error.set(e instanceof Error ? e.message : 'No se pudo conectar con Firebase.');
       return false;
     }
+  }
+
+  /**
+   * Estado en tiempo real de un QR de vinculación (empresas/{empresa}/vinculaciones/{jti}, lo escribe el backend desde PostgreSQL):
+   * la web se entera al instante de que el teléfono escaneó el QR aunque esté en otra red. Devuelve la baja; sin Firebase, una función vacía
+   * (el SSE y el sondeo siguen cubriendo el caso).
+   */
+  async watchLink(companyId: string, jti: string, onChange: (s: FirestoreLinkState) => void): Promise<() => void> {
+    const cfg = (this.network.state() as { firebase?: FirebaseWebConfig | null }).firebase;
+    if (!cfg || !companyId || !jti) return () => {};
+    try {
+      const token = await this.api.get<{ enabled: boolean; token?: string }>('/firebase/token');
+      if (!token.enabled || !token.token) return () => {};
+      const [{ initializeApp, getApps }, { getAuth, signInWithCustomToken }, fs] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+      const app = getApps().find((a) => a.name === 'enruta') ?? initializeApp(cfg, 'enruta');
+      await signInWithCustomToken(getAuth(app), token.token);
+      return fs.onSnapshot(fs.doc(fs.getFirestore(app), `empresas/${companyId}/vinculaciones/${jti}`), (snap) => { if (snap.exists()) onChange(snap.data() as FirestoreLinkState); }, () => { /* el SSE y el sondeo cubren el caso */ });
+    } catch { return () => {}; }
   }
 
   async stop(): Promise<void> {

@@ -31,7 +31,7 @@ test('el esquema real aplica limpio y hace cumplir las claves foráneas', async 
   const schema = testSchema('esq'); const conn = await openTestConnection(schema);
   try {
     const applied = await migrate(conn);
-    assert.deepEqual(applied, ['001_core.sql', '002_catalog.sql', '003_fiscal.sql', '004_fleet.sql', '005_routes.sql', '006_settings.sql', '007_execution.sql', '008_tracking.sql', '009_pricing.sql', '010_inventory.sql', '011_settlements.sql', '012_portal.sql', '013_operator_profile.sql']);
+    assert.deepEqual(applied, ['001_core.sql', '002_catalog.sql', '003_fiscal.sql', '004_fleet.sql', '005_routes.sql', '006_settings.sql', '007_execution.sql', '008_tracking.sql', '009_pricing.sql', '010_inventory.sql', '011_settlements.sql', '012_portal.sql', '013_operator_profile.sql', '014_cloud_link.sql']);
     await assert.rejects(conn.prepare("INSERT INTO centers (id,company_id,name,created_at) VALUES ('c','no-existe','x','t')").run(), /foreign key/i);
   } finally { await conn.close(); await dropSchema(schema); }
 });
@@ -61,7 +61,7 @@ test('seed:reset exige confirmación, no corre en producción y repone los datos
   const exists = async () => { const c = await openTestConnection('public'); try { return !!(await c.prepare('SELECT 1 x FROM information_schema.schemata WHERE schema_name=?').get(schema)); } finally { await c.close(); } };
   try {
     let r = run([]); assert.equal(r.status, 1); assert.match(r.stderr, /BORRA/); assert.equal(await exists(), false);
-    r = run(['--yes'], { NODE_ENV: 'production', DATA_ENCRYPTION_KEY: 'k'.repeat(32), MAIL_MODE: 'smtp' }); assert.equal(r.status, 1); assert.match(r.stderr, /prohibido/);
+    r = run(['--yes'], { NODE_ENV: 'production', DATA_ENCRYPTION_KEY: 'k'.repeat(32), MAIL_MODE: 'smtp', PUBLIC_WEB_URL: 'https://app.enruta.example', PUBLIC_API_URL: 'https://api.enruta.example' }); assert.equal(r.status, 1); assert.match(r.stderr, /prohibido/);
     r = run(['--yes']); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /demo@enruta\.mx/);
     const conn = await openTestConnection(schema);
     assert.equal((await conn.prepare('SELECT COUNT(*) n FROM companies').get()).n, 2);

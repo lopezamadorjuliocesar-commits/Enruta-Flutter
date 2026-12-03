@@ -65,8 +65,7 @@ test('QR caducado y dispositivo robado', async () => {
   await admin.client.put(`/api/devices/${ok.id}`, { alias: 'Luego robado', imei_serial: 'STOLEN-002', status: 'Robado' }); assert.equal((await link({ token: tok.token })).status, 403);
 });
 
-test('el panel de red advierte cuando las URLs públicas apuntan a localhost', async () => {
-  const n = (await app.client().get('/api/system/network')).body; assert.equal(n.isLoopback, true); assert.match(n.warning, /localhost/);
-  const lan = await startApp({ publicWebUrl: 'http://192.168.1.50:4200', publicApiUrl: 'http://192.168.1.50:3000' });
-  const m = (await lan.client().get('/api/system/network')).body; assert.equal(m.isLoopback, false); assert.equal(m.warning, null); await lan.stop(); await lan.cleanup();
+test('/system/network entrega solo las URLs públicas configuradas (sin advertencias de red local)', async () => {
+  const pub = await startApp({ publicWebUrl: 'https://app.enruta.example', publicApiUrl: 'https://api.enruta.example' });
+  const m = (await pub.client().get('/api/system/network')).body; assert.deepEqual(m, { publicWebUrl: 'https://app.enruta.example', publicApiUrl: 'https://api.enruta.example' }); await pub.stop(); await pub.cleanup();
 });

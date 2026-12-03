@@ -1,6 +1,5 @@
 'use strict';
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 
 const BACKEND_ROOT = path.resolve(__dirname, '..', '..');
@@ -51,7 +50,13 @@ function createConfig(env = process.env, overrides = {}) {
   const nodeEnv = envStr(env, 'NODE_ENV', 'development');
   const production = nodeEnv === 'production';
   const idooApiKey = envStr(env, 'IDOO_API_KEY', '');
-  const publicWebUrl = envStr(env, 'PUBLIC_WEB_URL', 'http://localhost:4200').replace(/\/+$/, '');
+  // URLs PÚBLICAS (HTTPS) con las que web, móvil y QR se encuentran desde redes distintas. Solo en desarrollo hay un valor por omisión.
+  const publicWebUrl = envStr(env, 'PUBLIC_WEB_URL', production ? '' : 'http://localhost:4200').replace(/\/+$/, '');
+  const publicApiUrl = envStr(env, 'PUBLIC_API_URL', production ? '' : 'http://localhost:3000').replace(/\/+$/, '');
+  const cookieSecure = envBool(env, 'COOKIE_SECURE', false);
+  // Web y API en dominios distintos (p. ej. Vercel + Render): la cookie de sesión necesita SameSite=None; Secure.
+  const crossOrigin = !!publicWebUrl && !!publicApiUrl && originOf(publicWebUrl) !== originOf(publicApiUrl);
+  const sameSite = envStr(env, 'COOKIE_SAMESITE', '').toLowerCase();
   const cfg = {
     nodeEnv, production,
     host: envStr(env, 'HOST', '0.0.0.0'),
@@ -60,9 +65,11 @@ function createConfig(env = process.env, overrides = {}) {
     dbSchema: envStr(env, 'DB_SCHEMA', 'public'),
     storageDir: envStr(env, 'STORAGE_DIR', path.join(BACKEND_ROOT, 'storage')),
     publicWebUrl,
-    publicApiUrl: envStr(env, 'PUBLIC_API_URL', 'http://localhost:3000').replace(/\/+$/, ''),
-    corsOrigins: [...new Set([publicWebUrl, 'http://localhost:4200', 'http://127.0.0.1:4200', ...envStr(env, 'CORS_ORIGINS', '').split(',').map((s) => s.trim()).filter(Boolean)])],
-    cookieSecure: envBool(env, 'COOKIE_SECURE', false),
+    publicApiUrl,
+    // Orígenes web autorizados (CORS): la web pública, los de CORS_ORIGINS (coma; admite comodín de subdominio: https://*.vercel.app) y, solo en desarrollo, localhost.
+    corsOrigins: [...new Set([originOf(publicWebUrl), ...(production ? [] : ['http://localhost:4200', 'http://127.0.0.1:4200']), ...envStr(env, 'CORS_ORIGINS', '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)].filter(Boolean))],
+    cookieSecure,
+    cookieSameSite: ['lax', 'strict', 'none'].includes(sameSite) ? sameSite : (crossOrigin && cookieSecure ? 'none' : 'lax'),
     sessionIdleMinutes: envInt(env, 'SESSION_IDLE_MINUTES', 12 * 60),
     sessionMaxDays: envInt(env, 'SESSION_MAX_DAYS', 7),
     sessionShortHours: envInt(env, 'SESSION_SHORT_HOURS', 12),
@@ -111,16 +118,29 @@ function validateConfig(cfg) {
   if (cfg.production && !cfg.dataEncryptionKey) errors.push('Define DATA_ENCRYPTION_KEY en producción.');
   if (cfg.production && cfg.mailMode === 'local') errors.push('MAIL_MODE=local no está permitido en producción.');
   if (!['local', 'smtp'].includes(cfg.mailMode)) errors.push('MAIL_MODE debe ser local o smtp.');
+  if (cfg.production) {
+    for (const [name, url] of [['PUBLIC_WEB_URL', cfg.publicWebUrl], ['PUBLIC_API_URL', cfg.publicApiUrl]]) {
+      if (!url) errors.push(`Define ${name} en producción (URL pública HTTPS).`);
+      else if (!/^https:\/\//i.test(url) || isLoopbackUrl(url)) errors.push(`${name} debe ser una URL pública HTTPS (recibido ${url}).`);
+    }
+  }
+  if (cfg.cookieSameSite === 'none' && !cfg.cookieSecure) errors.push('COOKIE_SAMESITE=none exige COOKIE_SECURE=true.');
   if (!['local', 'idoo'].includes(cfg.rfcMode)) errors.push('RFC_MODE debe ser local o idoo.');
   if (!['local', 'sandbox', 'live'].includes(cfg.pacMode)) errors.push('PAC_MODE debe ser local, sandbox o live.');
   return errors;
 }
 
 function isLoopbackUrl(url) { return /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:|\/|$)/i.test(url); }
-function lanAddresses() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal) out.push(i.address);
-  return out;
+/** Origen (esquema + host + puerto) de una URL; '' si no es válida. */
+function originOf(url) { try { return new URL(url).origin; } catch { return ''; } }
+/** ¿Puede este origen web llamar a la API (CORS)? Sin `Origin` (móvil, curl) siempre; coincidencia exacta o comodín de subdominio. */
+function isOriginAllowed(cfg, origin) {
+  if (!origin) return true;
+  return cfg.corsOrigins.some((allowed) => {
+    if (allowed === origin) return true;
+    const m = allowed.match(/^(https?:\/\/)\*\.(.+)$/i);
+    return !!m && origin.toLowerCase().startsWith(m[1].toLowerCase()) && origin.toLowerCase().endsWith(`.${m[2].toLowerCase()}`);
+  });
 }
 
-module.exports = { createConfig, validateConfig, loadEnvFile, envStr, isLoopbackUrl, lanAddresses, BACKEND_ROOT };
+module.exports = { createConfig, validateConfig, loadEnvFile, envStr, isLoopbackUrl, originOf, isOriginAllowed, BACKEND_ROOT };

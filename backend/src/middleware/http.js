@@ -24,12 +24,13 @@ function csrfGuard(req, _res, next) {
   next();
 }
 function sessionCookie(config, token, { keep, expiresAt }) {
-  const parts = [`${COOKIE}=${token}`, 'HttpOnly', 'Path=/api', 'SameSite=Lax'];
+  const parts = [`${COOKIE}=${token}`, 'HttpOnly', 'Path=/api', `SameSite=${sameSite(config)}`];
   if (keep) parts.push(`Expires=${new Date(expiresAt).toUTCString()}`);
   if (config.cookieSecure) parts.push('Secure');
   return parts.join('; ');
 }
-const clearCookie = (config) => `${COOKIE}=; HttpOnly; Path=/api; SameSite=Lax; Max-Age=0${config.cookieSecure ? '; Secure' : ''}`;
+const clearCookie = (config) => `${COOKIE}=; HttpOnly; Path=/api; SameSite=${sameSite(config)}; Max-Age=0${config.cookieSecure ? '; Secure' : ''}`;
+const sameSite = (config) => { const v = config.cookieSameSite || 'lax'; return v.charAt(0).toUpperCase() + v.slice(1); };
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const meta = (req) => ({ ip: req.ip, ua: req.get('user-agent') || '' });

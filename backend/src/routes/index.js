@@ -1,7 +1,6 @@
 'use strict';
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { isLoopbackUrl, lanAddresses } = require('../config');
 const { badRequest, notFound, unprocessable } = require('../utils/errors');
 const { detectImage } = require('../storage/file-store');
 const h = require('../middleware/http');
@@ -32,13 +31,17 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     res.json({ ok: true, db: true, time: new Date(clock()).toISOString(), queue: jobs,
       modes: { rfc: adapters.rfc.describe(), mail: adapters.mail.describe(), pac: { mode: config.pacMode === 'live' ? 'live' : 'local', simulated: config.pacMode !== 'live' } } });
   }));
-  router.get('/system/network', (_req, res) => {
-    const loop = isLoopbackUrl(config.publicWebUrl) || isLoopbackUrl(config.publicApiUrl);
-    res.json({ publicWebUrl: config.publicWebUrl, publicApiUrl: config.publicApiUrl, lanAddresses: lanAddresses(), isLoopback: loop,
-      warning: loop ? 'PUBLIC_WEB_URL / PUBLIC_API_URL apuntan a localhost: un teléfono no podrá usar el QR. Configura la IP de tu red local (p. ej. http://192.168.1.50:4200 y http://192.168.1.50:3000).' : null });
-  });
+  // URLs públicas con las que se arma el QR de vinculación (dominio/túnel HTTPS; nunca una IP de red local).
+  router.get('/system/network', (_req, res) => res.json({ publicWebUrl: config.publicWebUrl, publicApiUrl: config.publicApiUrl }));
   // Contrato móvil: el dispositivo confirma la vinculación con el token del QR (sin sesión de usuario).
   router.post(['/mobile/link', '/mobile/v1/link'], limiter(30, 60_000), wrap(async (req, res) => res.json(await fleet.mobileLink(req.body || {}))));
+  // Sincronización de la app Flutter (offline-first): la operación llega desde cualquier red con la credencial del dispositivo vinculado.
+  router.post(['/v1/sync/operations', '/mobile/v1/sync/operations'], limiter(600, 60_000), wrap(async (req, res) => {
+    const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1];
+    const device = await fleet.deviceFromToken(req.get('x-device-token') || bearer);
+    const out = await fleet.syncIngest(device, req.get('idempotency-key'), req.body || {});
+    res.status(out.inserted ? 201 : 409).json({ status: out.status });
+  }));
   router.get('/system/client-config', wrap(async (_req, res) => {
     const localMail = config.mailMode === 'local' && !config.production;
     const demoHint = localMail && !!(await store.read((r) => r.users.findByEmail('demo@enruta.mx')));   // solo si `seed:reset` sembró el perfil de prueba

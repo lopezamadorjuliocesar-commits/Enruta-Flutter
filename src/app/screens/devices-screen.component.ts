@@ -8,6 +8,8 @@ import { NetworkInfo } from '../core/network.service';
 import { ApiDevice, ApiDriver, ApiError, ApiService, ApiVehicle, DeviceStatus, LinkToken } from '../core/api.service';
 import { ValidateFormDirective } from '../core/validate-form.directive';
 import { EventStream } from '../core/events/event-stream.service';
+import { FirebaseLive } from '../core/firebase-live.service';
+import { SessionStore } from '../core/session/session.store';
 import { makeReactive } from '../core/reactive';
 import type { EnrutaState } from '../core/enruta-state.service';
 
@@ -30,6 +32,9 @@ export class DevicesScreenComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   readonly network = inject(NetworkInfo);
   private readonly events = inject(EventStream);
+  private readonly firebase = inject(FirebaseLive);
+  private readonly session = inject(SessionStore);
+  private offLinkWatch: (() => void) | null = null;
   private readonly destroyRef = inject(DestroyRef);
 
   devices: ApiDevice[] = []; drivers: ApiDriver[] = []; vehicles: ApiVehicle[] = [];
@@ -160,7 +165,11 @@ export class DevicesScreenComponent implements OnInit, OnDestroy {
     const token = await this.guard(() => this.api.createLinkQr());
     this.linkLoading = false;
     if (!token) { this.linkError = 'No se pudo generar el código QR. Intenta de nuevo.'; return; }
-    this.linkQr = token; this.linkPayload = token.linkUrl ?? JSON.stringify({ v: 1, api: token.apiUrl || this.network.state().publicApiUrl, token: token.token });
+    this.linkQr = token;
+    // Firebase (si está activo): confirmación en tiempo real desde cualquier red; el SSE y el sondeo siguen como respaldo.
+    void this.firebase.watchLink(this.session.info()?.company.id ?? '', token.jti, (st) => { if (st.estado === 'linked' && this.linkQr?.jti === token.jti) void this.onDeviceEvent({ type: 'device.linked', jti: token.jti, deviceId: st.deviceId }); })
+      .then((off) => { if (this.linkQr?.jti === token.jti) { this.offLinkWatch?.(); this.offLinkWatch = off; } else off(); });
+    this.linkPayload = token.linkUrl ?? JSON.stringify({ v: 1, api: token.apiUrl || this.network.state().publicApiUrl, token: token.token });
     const expires = new Date(token.expiresAt).getTime();
     // Cuenta regresiva y, solo como respaldo si el SSE no llega, consulta del estado cada 5 s.
     this.linkTimers = timer(0, 1000).subscribe(() => { this.linkSeconds = Math.max(0, Math.round((expires - Date.now()) / 1000)); if (!this.linkSeconds) this.stopLinkTimers(); });
@@ -175,7 +184,7 @@ export class DevicesScreenComponent implements OnInit, OnDestroy {
 
   get linkCountdown(): string { return `${String(Math.floor(this.linkSeconds / 60)).padStart(2, '0')}:${String(this.linkSeconds % 60).padStart(2, '0')}`; }
   get linkExpired(): boolean { return !!this.linkQr && this.linkSeconds === 0; }
-  private stopLinkTimers(): void { this.linkTimers?.unsubscribe(); this.linkTimers = null; }
+  private stopLinkTimers(): void { this.linkTimers?.unsubscribe(); this.linkTimers = null; this.offLinkWatch?.(); this.offLinkWatch = null; }
   closeLinkQr(): void { this.stopLinkTimers(); this.linkDialogOpen = false; this.linkQr = null; this.linkPayload = ''; }
 
   // ---- QR ----

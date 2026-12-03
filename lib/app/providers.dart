@@ -22,6 +22,7 @@ import '../data/repositories/workday_repository.dart';
 import '../data/seed/demo_seed.dart';
 import '../domain/entities.dart';
 import '../domain/enums.dart';
+import '../services/device_link_service.dart';
 import '../services/device_service.dart';
 import '../services/file_store.dart';
 import '../services/location_service.dart';
@@ -49,8 +50,48 @@ final fileStoreOpenerProvider = Provider<Future<FileStore> Function(AppDatabase)
 
 /// `HttpSyncTransport` usa dart:io: en web la sincronización queda sin servidor
 /// (los datos se conservan en el navegador).
-final syncTransportProvider = Provider<SyncTransport>(
-    (_) => AppConfig.hasApi && !kIsWeb ? HttpSyncTransport(AppConfig.apiBaseUrl) : const NoBackendTransport());
+final syncTransportProvider = Provider<SyncTransport>((ref) {
+  if (kIsWeb) return const NoBackendTransport();
+  // Dispositivo vinculado por QR: URL pública + credencial persistente (sirve desde cualquier red).
+  final linked = ref.watch(remoteEndpointProvider);
+  if (linked != null) {
+    final token = linked.deviceToken;
+    return HttpSyncTransport(linked.baseUrl, tokenProvider: () async => token);
+  }
+  final fallback = AppConfig.syncBaseUrl;
+  return fallback != null ? HttpSyncTransport(fallback) : const NoBackendTransport();
+});
+
+/// Servidor público al que está vinculado este teléfono (null = sin vincular). Persistido en `app_settings`.
+final remoteEndpointProvider = NotifierProvider<RemoteEndpointNotifier, RemoteEndpoint?>(RemoteEndpointNotifier.new);
+
+class RemoteEndpointNotifier extends Notifier<RemoteEndpoint?> {
+  static const _kBase = 'remote.api_base', _kToken = 'remote.device_token', _kId = 'remote.device_id', _kAlias = 'remote.device_alias';
+
+  @override
+  RemoteEndpoint? build() => null;
+
+  Future<void> restore(AppDatabase db) async {
+    final base = await db.getSetting(_kBase);
+    final token = await db.getSetting(_kToken);
+    state = (base == null || token == null) ? null : RemoteEndpoint(baseUrl: base, deviceToken: token, deviceId: await db.getSetting(_kId), alias: await db.getSetting(_kAlias));
+  }
+
+  Future<void> save(AppDatabase db, RemoteEndpoint e) async {
+    await db.setSetting(_kBase, e.baseUrl);
+    await db.setSetting(_kToken, e.deviceToken);
+    await db.setSetting(_kId, e.deviceId);
+    await db.setSetting(_kAlias, e.alias);
+    state = e;
+  }
+
+  Future<void> clear(AppDatabase db) async {
+    for (final k in [_kBase, _kToken, _kId, _kAlias]) {
+      await db.setSetting(k, null);
+    }
+    state = null;
+  }
+}
 
 final locationServiceProvider = Provider<LocationService>((_) => const GeolocatorLocationService());
 final permissionServiceProvider = Provider<PermissionService>((_) => const SystemPermissionService());
@@ -126,6 +167,7 @@ class BootstrapNotifier extends Notifier<BootState> {
       state = state.copyWith(step: 3, label: 'Restaurando sesión…');
       final onboarding = await db.getSetting('onboarding.done') == '1';
       await ref.read(sessionProvider.notifier).restore(db);
+      await ref.read(remoteEndpointProvider.notifier).restore(db);
 
       state = state.copyWith(step: 4, label: 'Revisando archivos y cola de sincronización…');
       final evidence = EvidenceRepository(db, files);

@@ -12,6 +12,7 @@ rules_version = '2';
 // Colecciones:
 //   empresas/{empresaId}/posiciones/{routeId}   última posición de cada ruta (campo centroId)
 //   empresas/{empresaId}/alertas/{alertaId}     notificaciones (campo centroId, null = toda la empresa)
+//   empresas/{empresaId}/vinculaciones/{jti}    estado del QR de vinculación (pending | linked) para que la web lo vea al instante
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -30,6 +31,11 @@ service cloud.firestore {
 
     match /empresas/{empresaId}/alertas/{alertaId} {
       allow read: if mismaEmpresa(empresaId) && veCentro(resource.data.centroId);
+      allow write: if false;
+    }
+
+    match /empresas/{empresaId}/vinculaciones/{jti} {
+      allow read: if mismaEmpresa(empresaId);
       allow write: if false;
     }
 

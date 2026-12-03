@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject, Subscription, debounceTime, timer } from 'rxjs';
 import { ApiClient, ApiError, isCancelled } from './http/api-client';
+import { API_BASE } from './config';
 import { AdminStore, RoleDto, UserDto } from './admin.store';
 import { AuthService } from './auth.service';
 import { NetworkInfo } from './network.service';
@@ -271,7 +272,7 @@ export class EnrutaState {
   private readonly usersView = computed<SimpleRecord[]>(() => this.admin.users().map((u) => this.userRecord(u)));
   private readonly accountView = computed<Account | null>(() => {
     const i = this.session.info(); if (!i) return null;
-    return { id: i.user.id, email: i.user.email, name: i.user.name, phone: i.user.phone ?? '', role: i.user.role, photo: i.user.hasAvatar ? `/api/me/avatar?v=${this.avatarVersion}` : '',
+    return { id: i.user.id, email: i.user.email, name: i.user.name, phone: i.user.phone ?? '', role: i.user.role, photo: i.user.hasAvatar ? `${API_BASE}/me/avatar?v=${this.avatarVersion}` : '',
       company: i.company.legalName, totpSecret: i.user.totpEnabled ? 'activo' : '', lastLogin: i.user.lastLoginAt ?? '', createdAt: i.user.createdAt };
   });
   /** Resultado de la validación fiscal. Es un signal: la vista se actualiza sola aunque la respuesta llegue fuera de la zona de Angular (sin `ngZone.run` ni `detectChanges`). */

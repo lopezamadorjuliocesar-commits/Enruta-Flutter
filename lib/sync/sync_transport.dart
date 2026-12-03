@@ -67,9 +67,10 @@ class NoBackendTransport implements SyncTransport {
   Future<PushResult> push(OutboxOperation op) async => const PushResult(PushOutcome.retry, 'Servidor no configurado');
 }
 
-/// Transporte HTTP hacia la API (contrato documentado en docs/ARQUITECTURA.md):
+/// Transporte HTTP hacia la API pública (contrato documentado en docs/ARQUITECTURA.md; el backend lo guarda en PostgreSQL):
 ///
-/// `POST {base}/v1/sync/operations` con encabezado `Idempotency-Key`.
+/// `POST {base}/v1/sync/operations` con `Idempotency-Key` y `Authorization: Bearer <credencial del dispositivo vinculado>`;
+/// `{base}` es la URL pública `https://…/api`, así que funciona desde cualquier red.
 /// Respuestas: 200/201 → confirmada; 409 con `{"status":"duplicate"}` → ya
 /// aplicada (confirmada); 400/422/409 → rechazada; 401/403/408/429/5xx → reintento.
 class HttpSyncTransport implements SyncTransport {
@@ -91,6 +92,7 @@ class HttpSyncTransport implements SyncTransport {
       final req = await client.postUrl(uri).timeout(timeout);
       req.headers.contentType = ContentType.json;
       req.headers.set('Idempotency-Key', op.idempotencyKey);
+      req.headers.set('X-EnRuta-Client', 'mobile');
       final token = await tokenProvider?.call();
       if (token != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       req.add(utf8.encode(jsonEncode(op.toJson())));

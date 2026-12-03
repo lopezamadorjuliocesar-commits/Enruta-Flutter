@@ -9,7 +9,7 @@ const link = (body) => fetch(app.baseUrl + '/api/mobile/v1/link', { method: 'POS
 const asDevice = (client, deviceToken) => ({ get: (u) => client.get(u, { headers: { 'X-Device-Token': deviceToken } }), post: (u, b) => client.post(u, b ?? {}, { headers: { 'X-Device-Token': deviceToken } }) });
 
 test.before(async () => {
-  app = await startApp({ publicWebUrl: 'http://192.168.1.50:4200', publicApiUrl: 'http://192.168.1.50:3000' });
+  app = await startApp({ publicWebUrl: 'https://app.enruta.example', publicApiUrl: 'https://api.enruta.example' });
   admin = await registerCompany(app, { name: 'Móvil SA', email: 'admin@movil.mx' });
   rep = await createUser(app, admin, { email: 'chofer@movil.mx', role: 'Repartidor', name: 'Chofer Uno' });
   const c1 = (await admin.client.post('/api/clients', { name: 'Parada 1', address: 'Calle 1', phone: '228000', lat: 19.5, lng: -96.9 })).body; const c2 = (await admin.client.post('/api/clients', { name: 'Parada 2', lat: 19.6, lng: -96.8 })).body;
@@ -24,10 +24,11 @@ async function linkedDevice(over = {}) {
   assert.equal(l.status, 200, JSON.stringify(l.body)); return { q, deviceToken: l.body.deviceToken, device: l.body.device };
 }
 
-test('el QR es una URL del panel con el token en el fragmento y las URLs públicas configuradas (red local)', async () => {
+test('el QR es una URL pública del panel con el token y la URL pública de la API en el fragmento (sin red local)', async () => {
   const q = (await admin.client.post('/api/devices/link-qr')).body;
-  assert.equal(q.linkUrl, `http://192.168.1.50:4200/repartidor/vincular#t=${q.token}`); assert.equal(q.apiUrl, 'http://192.168.1.50:3000'); assert.equal(q.ttlSeconds, 900);
-  const net = (await app.client().get('/api/system/network')).body; assert.equal(net.isLoopback, false); assert.equal(net.warning, null);
+  assert.equal(q.linkUrl, `https://app.enruta.example/repartidor/vincular#t=${q.token}&api=${encodeURIComponent('https://api.enruta.example')}`); assert.equal(q.apiUrl, 'https://api.enruta.example'); assert.equal(q.ttlSeconds, 900);
+  assert.equal(q.status, 'pending'); assert.equal(q.role, 'Repartidor');
+  const net = (await app.client().get('/api/system/network')).body; assert.deepEqual(net, { publicWebUrl: 'https://app.enruta.example', publicApiUrl: 'https://api.enruta.example' });
 });
 
 test('sin dispositivo vinculado el repartidor no opera; con él, ve solo la ruta publicada que le asignaron', async () => {
@@ -81,4 +82,16 @@ test('un dispositivo de otra empresa no sirve y el contrato exige permisos y enc
   const dev = await linkedDevice(); const forged = await webRep.post(`/api/mobile/v1/routes/${route.id}/start`, {}, { noClientHeader: true, headers: { 'X-Device-Token': dev.deviceToken } });
   assert.equal(forged.status, 403); assert.equal(forged.body.code, 'CSRF');
   assert.equal((await admin.client.get('/api/mobile/v1/routes', { headers: { 'X-Device-Token': dev.deviceToken } })).status, 200, 'el administrador también tiene deliveries.execute');
+});
+
+test('sincronización Flutter: la operación llega con la credencial del dispositivo, se guarda una vez en PostgreSQL y un reenvío es duplicado', async () => {
+  const dev = await linkedDevice();
+  const post = (headers, body) => fetch(app.baseUrl + '/api/v1/sync/operations', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const op = { id: 'op-1', entity: 'delivery', type: 'delivery.confirm', idempotency_key: 'delivery:42', created_at: '2026-11-20T15:04:05Z', payload: { stop_id: 42, total: 10 } };
+  const auth = { Authorization: `Bearer ${dev.deviceToken}`, 'Idempotency-Key': 'delivery:42', 'X-EnRuta-Client': 'mobile' };
+  assert.equal((await post({ 'Idempotency-Key': 'delivery:42', 'X-EnRuta-Client': 'mobile' }, op)).status, 403, 'sin credencial no entra');
+  const first = await post(auth, op); assert.equal(first.status, 201); assert.equal(first.body.status, 'accepted');
+  const again = await post(auth, op); assert.equal(again.status, 409); assert.equal(again.body.status, 'duplicate');
+  assert.equal((await post(auth, { ...op, payload: 'no-objeto' })).status, 400);
+  const rows = await app.db.prepare('SELECT * FROM sync_operations').all(); assert.equal(rows.length, 1); assert.equal(JSON.parse(rows[0].payload).stop_id, 42);
 });

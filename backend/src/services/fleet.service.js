@@ -31,8 +31,13 @@ function mapDbError(e) {
   return conflict('Registro duplicado.', 'DUPLICATE');
 }
 
-function createFleetService({ config, store, clock, bus }) {
+function createFleetService({ config, store, clock, bus, firebase }) {
   const audit = makeAudit(clock); const t = () => iso(new Date(clock()));
+  /** Estado del QR en Firestore (empresas/{empresa}/vinculaciones/{jti}): la web lo escucha en tiempo real aunque el móvil esté en otra red.
+   *  PostgreSQL sigue siendo la fuente de verdad; sin Firebase no se hace nada (la web usa SSE y sondeo). El jti NO es el secreto del QR. */
+  const mirrorLink = (companyId, jti, data) => firebase?.enabled
+    ? firebase.replicate(`la vinculación ${jti}`, () => firebase.firestore.doc(`empresas/${companyId}/vinculaciones/${jti}`).set({ empresaId: companyId, jti, actualizadoEn: t(), ...data }, { merge: true }))
+    : Promise.resolve('off');
   const guarded = async (fn) => { try { return await fn(); } catch (e) { throw mapDbError(e); } };
 
   const drivers = {
@@ -86,10 +91,10 @@ function createFleetService({ config, store, clock, bus }) {
         const d = await r.devices.get(ctx.companyId, id); if (!d) throw notFound('Dispositivo no encontrado.');
         if (d.status === 'Robado') throw new HttpError(403, 'DEVICE_STOLEN', 'Un dispositivo marcado como robado no puede vincularse.');
         return issueToken(r, ctx, id);
-      });
+      }).then(async (out) => { await mirrorLink(ctx.companyId, out.jti, { estado: 'pending', rol: out.role, expiraEn: out.expiresAt, deviceId: id }); return out; });
     },
     /** QR genérico: el dispositivo se crea cuando la app escanea el código. */
-    async linkQr(ctx) { return store.tx((r) => issueToken(r, ctx, null)); },
+    async linkQr(ctx) { const out = await store.tx((r) => issueToken(r, ctx, null)); await mirrorLink(ctx.companyId, out.jti, { estado: 'pending', rol: out.role, expiraEn: out.expiresAt }); return out; },
     /** Revoca el dispositivo: su credencial deja de servir de inmediato y el panel/otros clientes se enteran por SSE. */
     async revoke(ctx, id) {
       const out = await store.tx(async (r) => {
@@ -129,12 +134,13 @@ function createFleetService({ config, store, clock, bus }) {
     });
   }
 
-  async function issueToken(r, ctx, deviceId) {
+  async function issueToken(r, ctx, deviceId, role = 'Repartidor') {
     const token = randomToken(32); const id = uuid(); const at = new Date(clock()); const expiresAt = addMinutes(at, LINK_TTL_MIN);
     if (deviceId) await r.linkTokens.invalidateForDevice(deviceId, iso(at));
-    await r.linkTokens.create({ id, tokenHash: sha256(token), companyId: ctx.companyId, deviceId, expiresAt: iso(expiresAt), createdAt: iso(at) });
+    await r.linkTokens.create({ id, tokenHash: sha256(token), companyId: ctx.companyId, deviceId, expiresAt: iso(expiresAt), createdAt: iso(at), role });
     await audit(r, ctx, 'device.link_token_issued', { entity: 'device', entityId: deviceId, detail: { jti: id } });
-    return { token, jti: id, expiresAt: iso(expiresAt), ttlSeconds: LINK_TTL_MIN * 60, apiUrl: config.publicApiUrl, linkUrl: `${config.publicWebUrl}/repartidor/vincular#t=${token}` };
+    // El QR lleva todo lo necesario para vincular desde CUALQUIER red: token + URL pública de la API (la app Flutter la toma del propio QR).
+    return { token, jti: id, status: 'pending', role, expiresAt: iso(expiresAt), ttlSeconds: LINK_TTL_MIN * 60, apiUrl: config.publicApiUrl, linkUrl: `${config.publicWebUrl}/repartidor/vincular#t=${token}&api=${encodeURIComponent(config.publicApiUrl)}` };
   }
 
   /** La app móvil confirma la vinculación con el token del QR. Devuelve la credencial del dispositivo (Bearer). */
@@ -167,9 +173,28 @@ function createFleetService({ config, store, clock, bus }) {
       await r.deviceSessions.create({ id: uuid(), tokenHash: sha256(deviceToken), deviceId: d.id, companyId, createdAt: at });
       await audit(r, { companyId, name: 'Dispositivo móvil' }, 'device.linked', { entity: 'device', entityId: d.id, detail: { alias: d.alias } });
       const info = await r.devices.get(companyId, d.id);
-      return { _companyId: companyId, _jti: tok.id, ok: true, deviceToken, device: { id: info.id, alias: info.alias }, driver: info.driver_id ? { id: info.driver_id, name: info.driver_name } : null, vehicle: info.vehicle_plate || null };
+      return { _companyId: companyId, _jti: tok.id, ok: true, deviceToken, apiUrl: config.publicApiUrl, role: tok.role || 'Repartidor', companyId, device: { id: info.id, alias: info.alias }, driver: info.driver_id ? { id: info.driver_id, name: info.driver_name } : null, vehicle: info.vehicle_plate || null };
     });
   }
-  return { drivers, vehicles, devices, mobileLink: async (b) => { const out = await mobileLink(b); bus?.publish({ companyId: out._companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti: out._jti } }); delete out._companyId; delete out._jti; return out; }, deviceFromToken };
+
+  /** Operación de la app Flutter (offline-first) → bandeja en PostgreSQL. Idempotente por empresa + Idempotency-Key; el dispositivo ya viene autenticado. */
+  async function syncIngest(device, key, op = {}) {
+    const idem = nul(key) || nul(op.idempotency_key);
+    if (!idem || idem.length > 200) throw badRequest('Falta el Idempotency-Key de la operación.');
+    const entity = nul(op.entity); const type = nul(op.type);
+    if (!entity || !type || entity.length > 60 || type.length > 80) throw badRequest('La operación debe indicar entity y type.');
+    if (op.payload === null || typeof op.payload !== 'object' || Array.isArray(op.payload)) throw badRequest('El payload de la operación debe ser un objeto.');
+    const payload = JSON.stringify(op.payload); if (payload.length > 1_000_000) throw badRequest('La operación es demasiado grande.');
+    const created = nul(op.created_at); const receivedAt = t();
+    const inserted = await store.tx((r) => r.syncOps.insert({ id: uuid(), companyId: device.companyId, deviceId: device.id, idempotencyKey: idem, entity, type, dependsOn: nul(op.depends_on), payload, clientCreatedAt: created && !Number.isNaN(Date.parse(created)) ? created : null, receivedAt }));
+    if (inserted) bus?.publish({ companyId: device.companyId, type: 'sync.received', data: { deviceId: device.id, entity, operation: type } });
+    return { inserted, status: inserted ? 'accepted' : 'duplicate' };
+  }
+  return { drivers, vehicles, devices, syncIngest, mobileLink: async (b) => {
+    const out = await mobileLink(b); const jti = out._jti; const companyId = out._companyId;
+    bus?.publish({ companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti } });
+    await mirrorLink(companyId, jti, { estado: 'linked', deviceId: out.device.id, alias: out.device.alias, vinculadoEn: t() });
+    delete out._companyId; delete out._jti; return out;
+  }, deviceFromToken };
 }
 module.exports = { createFleetService };

@@ -44,7 +44,7 @@ Edita `config/env.json` (opcional):
 | Clave | Uso |
 |---|---|
 | `MAPBOX_ACCESS_TOKEN` | Token público `pk.*` de Mapbox. Vacío ⇒ el mapa indica “no configurado” y la app sigue operando desde la lista. |
-| `ENRUTA_API_BASE_URL` | URL de la futura API de sincronización. Vacío ⇒ servidor “no configurado”. |
+| `ENRUTA_API_BASE_URL` | URL pública (HTTPS) de la API, con o sin `/api` (la misma que `PUBLIC_API_URL` del backend). Opcional: al escanear el QR del panel la app guarda la URL que trae el QR. Vacío y sin vincular ⇒ servidor “no configurado”. Nunca una IP de red local. |
 | `ENRUTA_DEV_TOOLS` | `true` muestra cuentas demo y herramientas locales también en release. En debug siempre están activas. |
 
 ```bash

@@ -105,7 +105,10 @@ favor (`receivables.kind = credit`, saldo negativo).
 - Rutas protegidas por rol en el router; además, pedidos, comprobantes e
   incidencias verifican que pertenezcan al negocio de la sesión.
 
-## Sincronización (preparada, sin servidor conectado)
+## Sincronización (por URL pública, desde cualquier red)
+
+> El backend ya implementa `POST /api/v1/sync/operations` (bandeja idempotente en PostgreSQL, `sync_operations`) y la vinculación por QR
+> (`/sync/vincular` en la app). La URL pública de la API viaja en el QR; ver README_LOCAL.md §5. Lo que sigue describe el contrato.
 
 Tres estados independientes en `/sync`: **red del sistema** (connectivity_plus),
 **datos locales** (todo guardado) y **servidor remoto** (no configurado / último

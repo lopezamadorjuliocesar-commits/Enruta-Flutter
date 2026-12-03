@@ -20,6 +20,7 @@ import '../../features/client_portal/incident_screens.dart';
 import '../../features/closing/closed_screen.dart';
 import '../../features/closing/closing_screen.dart';
 import '../../features/closing/history_screens.dart';
+import '../../features/closing/device_link_screen.dart';
 import '../../features/closing/sync_screen.dart';
 import '../../features/collection/audit_screen.dart';
 import '../../features/collection/collection_screen.dart';
@@ -317,6 +318,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Compartidas ──
       _r('/escaner', (s) => ScannerScreen(title: q(s, 'title'))),
       _r('/sync', (_) => const SyncStatusScreen()),
+      _r('/sync/vincular', (_) => const DeviceLinkScreen()),
       _r(
         '/pedido/:id',
         (s) => OrderDetailScreen(orderId: s.pathParameters['id']!),

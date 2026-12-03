@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const cors = require('cors');
+const { isOriginAllowed } = require('./config');
 const { openConnection, migrate, Store } = require('./db/postgres');
 const createRepositories = require('./repositories');
 const { createQueue } = require('./queue/queue');
@@ -54,7 +55,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const admin = createAdminService({ store, clock, auth, bus });
   const catalog = createCatalogService({ store, clock });
   const fiscal = createFiscalService({ store, queue, clock });
-  const fleet = createFleetService({ config, store, clock, bus });
+  const fleet = createFleetService({ config, store, clock, bus, firebase });
   const configSvc = createConfigService({ store, clock, bus });
   const execution = createExecutionService({ store, clock, bus, files, config: configSvc });
   const reports = createReportsService({ store, clock });
@@ -76,7 +77,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(cors({ origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin)), credentials: true, allowedHeaders: ['Content-Type', 'Authorization', 'X-EnRuta-Client', 'Idempotency-Key', 'X-Client-Version'] }));
+  app.use(cors({ origin: (origin, cb) => cb(null, isOriginAllowed(config, origin)), credentials: true, allowedHeaders: ['Content-Type', 'Authorization', 'X-EnRuta-Client', 'Idempotency-Key', 'X-Client-Version', 'X-Device-Token'] }));
   app.use('/api', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', http.csrfGuard);

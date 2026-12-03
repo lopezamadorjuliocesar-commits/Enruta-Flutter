@@ -47,12 +47,18 @@ module.exports = function fleetRepos(conn) {
       async addLink(l) { (await run('INSERT INTO device_links (id,device_id,driver_id,model,os,fcm_token,linked_at) VALUES (@id,@deviceId,@driverId,@model,@os,@fcmToken,@linkedAt)', l)); },
     },
     linkTokens: {
-      async create(t) { (await run('INSERT INTO device_link_tokens (id,token_hash,company_id,device_id,expires_at,created_at) VALUES (@id,@tokenHash,@companyId,@deviceId,@expiresAt,@createdAt)', { deviceId: null, createdAt: iso(), ...t })); },
+      async create(t) { (await run('INSERT INTO device_link_tokens (id,token_hash,company_id,device_id,expires_at,created_at,role) VALUES (@id,@tokenHash,@companyId,@deviceId,@expiresAt,@createdAt,@role)', { deviceId: null, role: 'Repartidor', createdAt: iso(), ...t })); },
       async findByHash(hash) { return (await get('SELECT * FROM device_link_tokens WHERE token_hash=?', hash)); },
       async get(companyId, id) { return (await get('SELECT * FROM device_link_tokens WHERE id=? AND company_id=?', id, companyId)); },
       async invalidateForDevice(deviceId, at) { (await run('UPDATE device_link_tokens SET used_at=? WHERE device_id=? AND used_at IS NULL', at, deviceId)); },
       async consume(id, at) { return (await run('UPDATE device_link_tokens SET used_at=? WHERE id=? AND used_at IS NULL', at, id)).changes; },
       async attachDevice(id, deviceId) { (await run('UPDATE device_link_tokens SET device_id=?, created_device_id=? WHERE id=?', deviceId, deviceId, id)); },
+    },
+    // Bandeja de sincronización de la app Flutter (idempotente por empresa + Idempotency-Key).
+    syncOps: {
+      /** Inserta la operación; devuelve false si ya existía (duplicado). */
+      async insert(o) { return (await run('INSERT INTO sync_operations (id,company_id,device_id,idempotency_key,entity,type,depends_on,payload,client_created_at,received_at) VALUES (@id,@companyId,@deviceId,@idempotencyKey,@entity,@type,@dependsOn,@payload,@clientCreatedAt,@receivedAt) ON CONFLICT (company_id, idempotency_key) DO NOTHING', { dependsOn: null, clientCreatedAt: null, ...o })).changes > 0; },
+      async list(companyId, limit = 100) { return (await all('SELECT * FROM sync_operations WHERE company_id=? ORDER BY received_at DESC LIMIT ?', companyId, limit)); },
     },
     deviceSessions: {
       async create(s) { (await run('INSERT INTO device_sessions (id,token_hash,device_id,company_id,created_at) VALUES (@id,@tokenHash,@deviceId,@companyId,@createdAt)', { createdAt: iso(), ...s })); },

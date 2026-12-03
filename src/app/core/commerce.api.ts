@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiClient } from './http/api-client';
+import { API_BASE } from './config';
 
 export interface PriceListDto { id: string; name: string; description: string | null; isDefault: boolean; priority: number; validFrom: string | null; validTo: string | null; status: 'ACTIVE' | 'INACTIVE'; items: number; clients: number; prices?: { productId: string; productName: string; sku: string; price: number }[]; clientList?: { id: string; name: string }[]; }
 export interface PromotionDto { id: string; name: string; productId: string | null; productName: string | null; kind: 'PERCENT' | 'AMOUNT'; value: number; valueLabel: string; validFrom: string | null; validTo: string | null; status: 'ACTIVE' | 'INACTIVE'; }
@@ -74,6 +75,6 @@ export class CommerceApi {
   audit(q: Record<string, string | undefined>): Promise<AuditRow[]> { return this.api.get('/audit', { params: { limit: 200, ...q } }); }
   /** URL de descarga (la sesión viaja en la cookie HttpOnly): el servidor responde con Content-Disposition. */
   exportUrl(path: '/reports/export.csv' | '/audit/export.csv', q: Record<string, string | undefined>): string {
-    const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) p.set(k, v); return `/api${path}${p.toString() ? '?' + p : ''}`;
+    const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) p.set(k, v); return `${API_BASE}${path}${p.toString() ? '?' + p : ''}`;
   }
 }

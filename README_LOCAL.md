@@ -58,21 +58,31 @@ Con `MAIL_MODE=local` (por defecto fuera de producción) **no se envía ningún 
 
 Está rotulada «MODO LOCAL». Con `MAIL_MODE=smtp` la bandeja no existe.
 
-## 5. Red local / QR desde el teléfono
+## 5. URLs públicas / QR desde cualquier red
 
-Backend y web escuchan en `0.0.0.0` (puertos 3000 y 4200): cualquier equipo de tu red puede alcanzarlos por tu IP.
+Web, app móvil y backend **no dependen de una red local**: el teléfono puede estar en datos móviles o en otro Wi-Fi. Todo pasa por la **API pública** (HTTPS) conectada a **PostgreSQL** y, opcionalmente, **Firebase**. El backend escucha en `0.0.0.0` y no usa IPs privadas (`localhost`, `10.x`, `192.168.x`) en el QR.
 
-1. Averigua la IP de tu equipo (el backend la lista en `GET /api/system/network`, p. ej. `192.168.1.50`).
-2. En `backend/.env`:
-   ```
-   PUBLIC_WEB_URL=http://192.168.1.50:4200
-   PUBLIC_API_URL=http://192.168.1.50:3000
-   ```
-3. Reinicia el backend. Si esas URLs apuntan a `localhost`, el arranque, `GET /api/system/network` y el panel **Dispositivos** (aviso «Red local» y el diálogo del QR) muestran una advertencia: el teléfono no podría abrir el QR.
-4. Permite los puertos 3000 y 4200 en el firewall y conecta el móvil a la misma red.
+Publica el backend y la web en un dominio, túnel o nube con HTTPS (Render, Codespaces público, ngrok, Cloudflare Tunnel…) y configura:
 
-**Flujo:** *Dispositivos → Vincular dispositivo QR* muestra un QR con `http://<IP>:4200/repartidor/vincular#t=<token>` (un solo uso, 15 min). Al escanearlo con la cámara, el teléfono abre la vista de repartidor, se registra como dispositivo y **el panel lo confirma al instante** (SSE). Después el repartidor inicia sesión y ve su ruta. *Desvincular* corta su acceso de inmediato.
-Para la app Flutter, la respuesta de `POST /api/devices/link-qr` incluye también `apiUrl` y `token` (formato histórico `{ v:1, api, token }`).
+| Dónde | Variable | Ejemplo |
+|---|---|---|
+| `backend/.env` | `PUBLIC_WEB_URL` | `https://app.tu-dominio.com` (la web; se usa en el QR y en los correos) |
+| `backend/.env` | `PUBLIC_API_URL` | `https://api.tu-dominio.com` (va **dentro del QR**; el teléfono la toma de ahí) |
+| `backend/.env` | `CORS_ORIGINS` | `https://panel.tu-dominio.com,https://*.vercel.app` (orígenes web extra; `PUBLIC_WEB_URL` ya está incluido) |
+| `backend/.env` | `COOKIE_SECURE=true` | Con HTTPS. Si web y API están en dominios distintos la cookie usa `SameSite=None` automáticamente (`COOKIE_SAMESITE` lo fuerza) |
+| `public/enruta-config.js` (web) | `window.ENRUTA_CONFIG = { apiUrl: 'https://api.tu-dominio.com' }` | Se lee al cargar la web: no hay que recompilar. Vacío = la API está en el mismo dominio (`/api`) |
+| Flutter (opcional) | `--dart-define=ENRUTA_API_BASE_URL=https://api.tu-dominio.com` | Solo respaldo: la app guarda la URL que trae el QR |
+| `ng serve` (solo desarrollo) | `API_PROXY_TARGET=https://api.tu-dominio.com npm start` | Apunta el proxy de desarrollo a una API pública |
+
+En producción (`NODE_ENV=production`) `PUBLIC_WEB_URL` y `PUBLIC_API_URL` son **obligatorias y deben ser `https://`**; si faltan o son locales, el backend no arranca. En desarrollo, sin definir, se usan `http://localhost:4200` y `http://localhost:3000`.
+
+**Flujo del QR (vía nube):**
+1. *Dispositivos → Vincular dispositivo QR*: el backend registra en **PostgreSQL** un token temporal (`device_link_tokens`: empresa, rol `Repartidor`, `expires_at` 15 min, estado `pending`; solo se guarda su hash) y, si Firebase está activo, publica su estado en Firestore (`empresas/{id}/vinculaciones/{jti}`; el secreto del QR **nunca** va a Firebase).
+2. El QR contiene `https://<web>/repartidor/vincular#t=<token>&api=<PUBLIC_API_URL>` (la app Flutter también acepta `{"v":1,"api":"…","token":"…"}`).
+3. El teléfono (cualquier red) llama a `POST <PUBLIC_API_URL>/api/mobile/v1/link`; el backend valida el token contra PostgreSQL, registra el dispositivo y entrega su credencial persistente. En la app Flutter: **Sincronización → Vinculación con el panel → escanear**.
+4. La web lo detecta al instante: Firestore (si está activo), SSE y sondeo de respaldo. *Desvincular* corta su acceso de inmediato.
+
+**Sincronización de la app Flutter:** con el dispositivo vinculado, cada operación de la cola offline se envía a `POST <PUBLIC_API_URL>/api/v1/sync/operations` (credencial del dispositivo + `Idempotency-Key`) y se guarda en PostgreSQL (`sync_operations`, idempotente por empresa). El panel y la vista de repartidor leen y escriben contra esa misma API, sin estado local aislado.
 
 ### Vista de repartidor
 `/repartidor` (móvil, una columna): sin dispositivo vinculado muestra las instrucciones; con él pide correo y contraseña de un usuario con permiso de **Repartidor**, descarga las rutas que le asignaron y estén **Publicadas**, muestra sus paradas (llamar, cómo llegar) y permite **iniciar la ruta**. Visitas, entregas, cobros y evidencias llegan en la Fase 3 y la vista **no los simula**.

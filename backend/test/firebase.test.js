@@ -67,3 +67,24 @@ test('API: sin Firebase el cliente recibe firebase=null y /firebase/token respon
     assert.equal((await app.client().get('/api/firebase/token')).status, 401, 'exige sesión');
   } finally { await app.stop(); await app.cleanup(); }
 });
+
+test('vinculación QR: el estado pending/linked se replica en Firestore (empresas/{id}/vinculaciones/{jti}) para que la web lo vea desde otra red', async () => {
+  const { createFleetService } = require('../src/services/fleet.service');
+  const app = await startApp({ publicWebUrl: 'https://app.enruta.example', publicApiUrl: 'https://api.enruta.example' });
+  try {
+    const admin = await registerCompany(app, { name: 'Vinculo SA', email: 'admin@vinculo.mx' });
+    const session = (await admin.client.get('/api/session')).body;
+    const { dir, config } = withAccount(); const fake = fakeAdmin();
+    const fb = createFirebase(config, { logger: silent, adminModule: fake });
+    const fleet = createFleetService({ config: app.config, store: app.rt.store, clock: app.clock, bus: app.rt.bus, firebase: fb });
+    const ctx = { companyId: session.company.id, userId: session.user.id, name: 'Admin', email: 'admin@vinculo.mx' };
+    const q = await fleet.devices.linkQr(ctx);
+    const path = `empresas/${ctx.companyId}/vinculaciones/${q.jti}`;
+    assert.equal(fake.docs.get(path).estado, 'pending'); assert.equal(fake.docs.get(path).rol, 'Repartidor'); assert.ok(fake.docs.get(path).expiraEn);
+    assert.ok(!JSON.stringify([...fake.docs.values()]).includes(q.token), 'el secreto del QR nunca va a Firebase');
+    const out = await fleet.mobileLink({ token: q.token, brand: 'Google', model: 'Pixel 9', os: 'Android' });
+    assert.equal(out.apiUrl, 'https://api.enruta.example'); assert.ok(out.deviceToken);
+    assert.equal(fake.docs.get(path).estado, 'linked'); assert.equal(fake.docs.get(path).alias, out.device.alias);
+    fs.rmSync(dir, { recursive: true, force: true });
+  } finally { await app.stop(); await app.cleanup(); }
+});
