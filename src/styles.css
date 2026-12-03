@@ -540,3 +540,27 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
 .sim-note { margin: 0 0 10px; padding: 9px 12px; border-radius: 8px; background: #fff8e6; border: 1px solid #ecd9a3; color: #7a5a00; font-size: 12px; }
 .panel-body-pad { padding: 4px 16px 16px; }
 .modal-card .qr-card { margin-bottom: 14px; }
+
+/* Listas de precios y promociones: formularios contenidos, alineados y completamente visibles */
+.price-form { display: flex; flex-direction: column; gap: 14px; max-width: 100%; padding-bottom: 0; overflow: visible; box-sizing: border-box; }
+.price-form *, .price-form *::before, .price-form *::after { box-sizing: border-box; }
+.price-form > * { min-width: 0; max-width: 100%; }
+.price-form > :not(.panel-heading):not(.panel-footer):not(.add-field) { margin: 0 18px; max-width: calc(100% - 36px); }
+.price-form .panel-heading { padding-bottom: 0; }
+.price-form label { min-width: 0; max-width: 100%; justify-items: start; gap: 8px; }
+.price-form label > input:not([type='checkbox']), .price-form label > select { width: 100%; max-width: 100%; }
+.price-form .form-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 14px; }
+.price-form .form-two > .check-line { min-height: 43px; }
+.price-form h3 { margin: 6px 18px 0; color: #22364b; font-size: 12px; }
+.price-form .setting-row { min-width: 0; margin: 0 18px; padding: 11px 0; flex-wrap: nowrap; }
+.price-form .setting-row .input-with-unit { flex: 0 0 112px; max-width: 40%; }
+.price-form .add-field { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; margin: 0; max-width: 100%; padding: 15px 18px; }
+.price-form .add-field > * { min-width: 0; }
+.price-form .client-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px 14px; max-height: none; overflow: visible; padding-bottom: 4px; }
+.price-form .client-pick .check-line { min-width: 0; overflow-wrap: anywhere; }
+.price-form .panel-footer { margin-top: 6px; padding: 14px 18px; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .price-form .form-two { grid-template-columns: minmax(0, 1fr); }
+  .price-form .add-field { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .price-form .add-field button { grid-column: 1 / -1; }
+}

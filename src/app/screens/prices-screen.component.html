@@ -5,7 +5,7 @@
 
 @if (tab() === 'Listas') {
   @if (listForm(); as f) {
-    <section class="panel" data-testid="list-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar lista' : 'Nueva lista' }}</h2><p>Los precios se capturan en pesos (MXN).</p></div></div>
+    <section class="panel price-form" data-testid="list-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar lista' : 'Nueva lista' }}</h2><p>Los precios se capturan en pesos (MXN).</p></div></div>
       <div class="form-two"><label>Nombre<input name="lname" [ngModel]="f.name" (ngModelChange)="patchList({ name: $event })" maxlength="80"></label><label>Prioridad (mayor gana)<input name="lprio" type="number" min="0" [ngModel]="f.priority" (ngModelChange)="patchList({ priority: $event })"></label></div>
       <div class="form-two"><label>Vigente desde<input name="lfrom" type="date" [ngModel]="f.validFrom" (ngModelChange)="patchList({ validFrom: $event })"></label><label>Vigente hasta (inclusive)<input name="lto" type="date" [ngModel]="f.validTo" (ngModelChange)="patchList({ validTo: $event })"></label></div>
       <label>Descripción<input name="ldesc" [ngModel]="f.description" (ngModelChange)="patchList({ description: $event })" maxlength="200"></label>
@@ -30,7 +30,7 @@
 
 @if (tab() === 'Promociones') {
   @if (promoForm(); as f) {
-    <section class="panel" data-testid="promo-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar promoción' : 'Nueva promoción' }}</h2><p>Se aplica la mejor promoción vigente; no se acumulan.</p></div></div>
+    <section class="panel price-form" data-testid="promo-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar promoción' : 'Nueva promoción' }}</h2><p>Se aplica la mejor promoción vigente; no se acumulan.</p></div></div>
       <div class="form-two"><label>Nombre<input name="pname" [ngModel]="f.name" (ngModelChange)="patchPromo({ name: $event })" maxlength="80"></label><label>Producto<select name="pprod" [ngModel]="f.productId" (ngModelChange)="patchPromo({ productId: $event })"><option value="">Todos los productos</option>@for (p of app.products; track p.uid) { <option [value]="p.uid">{{ p.name }}</option> }</select></label></div>
       <div class="form-two"><label>Tipo<select name="pkind" [ngModel]="f.kind" (ngModelChange)="patchPromo({ kind: $event })"><option value="PERCENT">Porcentaje</option><option value="AMOUNT">Monto por unidad ($)</option></select></label><label>{{ f.kind === 'PERCENT' ? 'Porcentaje (%)' : 'Monto ($)' }}<input name="pval" type="number" min="0" step="0.01" [ngModel]="f.value" (ngModelChange)="patchPromo({ value: $event })"></label></div>
       <div class="form-two"><label>Vigente desde<input name="pfrom" type="date" [ngModel]="f.validFrom" (ngModelChange)="patchPromo({ validFrom: $event })"></label><label>Vigente hasta (inclusive)<input name="pto" type="date" [ngModel]="f.validTo" (ngModelChange)="patchPromo({ validTo: $event })"></label></div>
@@ -42,7 +42,7 @@
 
 @if (tab() === 'Descuentos') {
   @if (discForm(); as f) {
-    <section class="panel" data-testid="disc-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar descuento' : 'Nuevo descuento' }}</h2><p>Catálogo de descuentos con nombre. El tope por rol (y el permiso para excederlo) se valida al entregar.</p></div></div>
+    <section class="panel price-form" data-testid="disc-editor"><div class="panel-heading"><div><h2>{{ f.id ? 'Editar descuento' : 'Nuevo descuento' }}</h2><p>Catálogo de descuentos con nombre. El tope por rol (y el permiso para excederlo) se valida al entregar.</p></div></div>
       <div class="form-two"><label>Nombre<input name="dname" [ngModel]="f.name" (ngModelChange)="patchDisc({ name: $event })" maxlength="80"></label><label>Porcentaje (%)<input name="dpct" type="number" min="0" max="100" step="0.01" [ngModel]="f.percent" (ngModelChange)="patchDisc({ percent: $event })"></label></div>
       <label>Descripción<input name="ddesc" [ngModel]="f.description" (ngModelChange)="patchDisc({ description: $event })" maxlength="200"></label>
       <div class="panel-footer"><button class="secondary-button" type="button" (click)="discForm.set(null)">Cancelar</button><button class="primary-button" type="button" [disabled]="busy()" (click)="saveDisc()" data-testid="save-disc">Guardar descuento</button></div></section>
