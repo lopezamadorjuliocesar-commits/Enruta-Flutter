@@ -1,3 +1,8 @@
+> **Rama `EnRuta-movil`: solo la app móvil (Flutter/Android).** El panel web (Angular) y el backend (Node.js + PostgreSQL + Firebase) viven en la rama
+> `auditoria-movil` y se consumen por su **URL pública HTTPS** (`PUBLIC_API_URL`), sin red local: el teléfono Android y la laptop pueden estar en la
+> misma red o en redes distintas. Vincula el teléfono escaneando el QR del panel (*Sincronización → Vinculación con el panel*) y usa
+> *Descargar datos del servidor* para traer catálogo y clientes. Contratos: `docs/ARQUITECTURA.md`.
+
 # EnRuta
 
 App Flutter de gestión de rutas, reparto, entregas, cobranza e inventario con dos
