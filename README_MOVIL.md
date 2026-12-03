@@ -184,3 +184,18 @@ estado de incidencias, ver el buzón local de SMS/correos simulados y
 Ver la sección final del resumen de entrega y `docs/MATRIZ.md`: cámara real,
 GPS real, escáner, WebView de Mapbox, compartir/imprimir PDF, permisos en
 Android 13–15 e iOS 17–18, teclado y áreas seguras, y compilación iOS en Xcode.
+
+
+## Firebase (tiempo real + push)
+
+Proyecto `enruta-app-f9773`, app Android `com.enruta.movil` (`android/app/google-services.json`, plugin `com.google.gms.google-services`).
+Todo es **opcional**: sin Firebase (o en web) la app funciona igual con «Descargar datos» y la descarga al abrir.
+
+| Pieza | Qué hace |
+|---|---|
+| `services/firebase_live_service.dart` | Entra con el *Custom Token* del backend (`POST /api/v1/sync/firebase-token`, uid = id del dispositivo) y escucha **solo su** documento `empresas/{id}/dispositivos/{deviceId}`: `estado: revoked` → desvincula; `datosVersion` nuevo → descarga (`pull`). Registra y renueva su token FCM (`PUT /api/v1/sync/fcm-token`). |
+| `services/background_push.dart` | Mensaje FCM de **datos** `{type:'pull'}` con la app cerrada: solo descarga, nunca abre pantallas. |
+| `services/position_uplink.dart` | GPS en ruta → `POST /api/v1/sync/positions` (máx. 1 envío / 15 s, con buffer sin red). El backend lo guarda en PostgreSQL y lo replica a Firestore; la torre de control del panel lo muestra por dispositivo. |
+| `sync/live_sync.dart`, `sync/pull_controller.dart` | Orquestan lo anterior y una única descarga a la vez. Estado visible en *Sincronización → Tiempo real (Firebase)*. |
+
+El panel avisa al teléfono cuando: se publica/asigna una ruta, se cancela, cambian precios/catálogo/clientes, se publica configuración o se desvincula el dispositivo.

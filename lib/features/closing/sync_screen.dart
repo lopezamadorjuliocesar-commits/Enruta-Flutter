@@ -9,7 +9,8 @@ import '../../core/theme/tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/enums.dart';
-import '../../services/server_pull_service.dart';
+import '../../sync/live_sync.dart';
+import '../../sync/pull_controller.dart';
 import '../../sync/sync_controller.dart';
 
 const _entityLabels = {
@@ -27,25 +28,10 @@ const _entityLabels = {
   'access_request': 'Solicitudes de acceso',
 };
 
-/// Descarga catálogo y clientes del servidor público con la credencial del dispositivo y los guarda en SQLite.
+/// Descarga catálogo y clientes del servidor público (misma lógica que el aviso de Firestore/FCM y la apertura de la app).
 Future<void> _pullFromServer(BuildContext context, WidgetRef ref) async {
-  final linked = ref.read(remoteEndpointProvider);
-  final company = ref.read(sessionProvider).company;
-  if (linked == null || company == null) {
-    snack(context, 'Vincula este teléfono con el QR del panel primero.', error: true);
-    return;
-  }
-  try {
-    final repo = ref.read(pullRepoProvider);
-    final r = await const ServerPullService().pull(linked.baseUrl, linked.deviceToken, since: await repo.cursor());
-    final applied = await repo.apply(company.id, r);
-    if (context.mounted) snack(context, 'Descarga completa: ${applied.summary}');
-  } on DeviceRevokedException catch (e) {
-    await ref.read(remoteEndpointProvider.notifier).clear(ref.read(dbProvider));
-    if (context.mounted) snack(context, e.message, error: true);
-  } on PullFailure catch (e) {
-    if (context.mounted) snack(context, e.message, error: true);
-  }
+  final r = await ref.read(pullControllerProvider).run();
+  if (context.mounted) snack(context, r.message, error: !r.ok);
 }
 
 /// Estado veraz: red del dispositivo, datos locales y servidor por separado.
@@ -59,6 +45,7 @@ class SyncStatusScreen extends ConsumerWidget {
     final entries = ref.watch(outboxEntriesProvider);
     final net = s.networkOnline;
     final linked = ref.watch(remoteEndpointProvider);
+    final live = ref.watch(liveSyncProvider);
 
     Widget status(
       IconData icon,
@@ -111,6 +98,15 @@ class SyncStatusScreen extends ConsumerWidget {
                 tone: linked == null ? Tone.neutral : Tone.success,
               ),
               onTap: () => context.push('/sync/vincular'),
+            ),
+            status(
+              Icons.bolt,
+              'Tiempo real (Firebase)',
+              live.active ? 'Conectado' : 'Inactivo',
+              live.active ? Tone.success : Tone.neutral,
+              live.active
+                  ? 'El panel te avisa al instante de precios, catálogo, rutas y cambios; el teléfono descarga solo.'
+                  : '${live.label}. Sin tiempo real, usa «Descargar datos» o abre la app para actualizar.',
             ),
             ListRow(
               leading: Icon(

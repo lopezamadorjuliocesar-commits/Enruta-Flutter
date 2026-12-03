@@ -39,6 +39,10 @@ dependencies:
   crypto: ^3.0.8
   intl: ^0.20.3
   sqflite_common_ffi_web: ^1.2.2
+  firebase_core: ^5.2.0
+  cloud_firestore: ^7.2.0
+  firebase_messaging: ^17.1.0
+  firebase_auth: ^7.1.0
 
 dev_dependencies:
   flutter_test:

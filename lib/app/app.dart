@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/router/app_router.dart';
 import '../core/theme/app_theme.dart';
 import '../services/tracking_controller.dart';
+import '../sync/live_sync.dart';
+import '../sync/pull_controller.dart';
 import '../sync/sync_controller.dart';
 import 'providers.dart';
 
@@ -52,6 +54,8 @@ class _EnRutaAppState extends ConsumerState<EnRutaApp>
     if (state == AppLifecycleState.resumed &&
         ref.read(bootstrapProvider).done) {
       unawaited(ref.read(syncControllerProvider.notifier).flush());
+      // Al abrir/volver a la app, si está vinculada, se descargan los cambios que el panel publicó mientras estaba cerrada.
+      if (ref.read(remoteEndpointProvider) != null) unawaited(ref.read(pullControllerProvider).run());
     }
   }
 
@@ -64,6 +68,7 @@ class _EnRutaAppState extends ConsumerState<EnRutaApp>
       // Mantiene activos sincronización y seguimiento sin reconstruir la app.
       ref.listen(syncControllerProvider, (_, _) {});
       ref.listen(trackingProvider, (_, _) {});
+      ref.listen(liveSyncProvider, (_, _) {}); // Firestore + FCM del teléfono vinculado
     }
     return MaterialApp.router(
       title: 'EnRuta',

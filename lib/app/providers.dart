@@ -25,6 +25,7 @@ import '../domain/entities.dart';
 import '../domain/enums.dart';
 import '../services/device_link_service.dart';
 import '../services/device_service.dart';
+import '../services/position_uplink.dart';
 import '../services/file_store.dart';
 import '../services/location_service.dart';
 import '../services/permission_service.dart';
@@ -235,6 +236,11 @@ final financeRepoProvider = Provider((ref) => FinanceRepository(ref.watch(dbProv
 final closingRepoProvider = Provider((ref) => ClosingRepository(ref.watch(dbProvider), ref.watch(workdayRepoProvider)));
 final fieldRepoProvider = Provider((ref) => FieldRepository(ref.watch(dbProvider), ref.watch(evidenceRepoProvider)));
 final outboxRepoProvider = Provider((ref) => OutboxRepository(ref.watch(dbProvider)));
+/// Envío de la ubicación del teléfono a la API pública (si está vinculado). Una instancia: conserva el buffer entre posiciones.
+final positionUplinkProvider = Provider<PositionUplink>((ref) => PositionUplink(
+      endpoint: () => ref.read(remoteEndpointProvider),
+      onRevoked: () => ref.read(remoteEndpointProvider.notifier).clear(ref.read(dbProvider)),
+    ));
 final pullRepoProvider = Provider((ref) => PullRepository(ref.watch(dbProvider)));
 final demoSeederProvider = Provider((ref) => DemoSeeder(ref.watch(dbProvider), ref.watch(pinHasherProvider)));
 final deviceServiceProvider = Provider((ref) => DeviceService(ref.watch(dbProvider)));
