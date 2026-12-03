@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "107799972398",
+    "project_id": "enruta-app-f9773",
+    "storage_bucket": "enruta-app-f9773.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:107799972398:android:2b4f2815977099960b6dbf",
+        "android_client_info": {
+          "package_name": "com.enruta.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJ74Z1wZ8npSan0q4HpCfcXLypWYFzprQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
