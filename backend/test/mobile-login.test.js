@@ -129,3 +129,43 @@ test('espejo en Firestore tras el COMMIT: empresas/{id}, codigos_empresa/{códig
     assert.deepEqual(await dir.syncAll().then((r) => r.companies >= 1), true);
   } finally { dir.off(); }
 });
+
+test('vehículos: ficha completa, conductor y dispositivo enlazados, y espejo en Firestore (empresas/{id}/vehiculos)', async () => {
+  const docs = new Map();
+  const fb = { enabled: true, async replicate(_d, fn) { await fn(); return 'ok'; }, firestore: { doc: (p) => ({ set: async (d) => { docs.set(p, d); }, delete: async () => { docs.delete(p); } }) } };
+  const dir = createCompanyDirectory({ store: app.rt.store, firebase: fb, auth: app.rt.services.auth, clock: app.clock, logger: console });
+  try {
+    const co = await registerCompany(app, { name: 'Flota SA', email: 'admin@flota.mx' }); const id = co.session.company.id;
+    const drv = (await co.client.post('/api/drivers', { name: 'Juan Chofer', email: 'juan@flota.mx' })).body;
+    assert.equal((await co.client.post('/api/vehicles', { plate: 'abc-123', year: 1800 })).status, 422);
+    assert.equal((await co.client.post('/api/vehicles', { plate: 'abc-123', kind: 'Nave' })).status, 422);
+    const v = (await co.client.post('/api/vehicles', { plate: 'abc-123', brand: 'Nissan', model: 'NP300', year: 2022, kind: 'Camioneta', capacity_kg: 1200, capacity_m3: 8.5, economic_number: 'E-07', status: 'Activo', driver_id: drv.id })).body;
+    assert.deepEqual([v.plate, v.brand, v.year, v.capacity_kg, v.economic_number, v.driver_name, v.status], ['ABC-123', 'Nissan', 22 * 0 + 2022, 1200, 'E-07', 'Juan Chofer', 'Activo']);
+    assert.equal((await co.client.post('/api/vehicles', { plate: 'zzz-999', economic_number: 'e-07' })).status, 409, 'número económico único');
+    assert.equal((await co.client.post('/api/vehicles', { plate: 'ABC-123' })).status, 409, 'placa única');
+    // dispositivo enlazado al vehículo
+    const dev = (await co.client.post('/api/devices', { alias: 'Pixel flota', imei_serial: 'FLOTA-0001', vehicle_id: v.id })).body;
+    const got = (await co.client.get(`/api/vehicles/${v.id}`)).body; assert.deepEqual([got.device_id, got.device_alias], [dev.id, 'Pixel flota']);
+    await new Promise((r) => setTimeout(r, 300));
+    const doc = docs.get(`empresas/${id}/vehiculos/${v.id}`);
+    assert.deepEqual([doc.placa, doc.marca, doc.modelo, doc.anio, doc.tipo, doc.capacidadKg, doc.numeroEconomico, doc.conductor, doc.dispositivo, doc.estado], ['ABC-123', 'Nissan', 'NP300', 2022, 'Camioneta', 1200, 'E-07', 'Juan Chofer', 'Pixel flota', 'Activo']);
+    assert.equal((await co.client.put(`/api/vehicles/${v.id}`, { plate: 'ABC-123', status: 'Mantenimiento', brand: 'Nissan', model: 'NP300', driver_id: drv.id })).body.status, 'Mantenimiento');
+    await new Promise((r) => setTimeout(r, 300)); assert.equal(docs.get(`empresas/${id}/vehiculos/${v.id}`).estado, 'Mantenimiento');
+    // la torre ve el vehículo del teléfono: la posición trae placa, vehículo, conductor y estado
+    await app.db.prepare('UPDATE devices SET driver_id=? WHERE id=?').run(drv.id, dev.id);
+    const q = (await co.client.post('/api/devices/link-qr')).body; void q;
+    await app.db.prepare('INSERT INTO device_positions (device_id,company_id,lat,lng,recorded_at,received_at) VALUES (?,?,?,?,?,?)').run(dev.id, id, 19.5, -96.9, '2026-11-17T12:00:00.000Z', '2026-11-17T12:00:00.000Z');
+    const pos = (await co.client.get('/api/devices/positions')).body[0]; assert.deepEqual([pos.plate, pos.vehicle, pos.driver, pos.vehicleStatus], ['ABC-123', 'Nissan NP300', 'Juan Chofer', 'Mantenimiento']);
+    // borrar vehículo → desaparece del espejo
+    assert.equal((await co.client.delete(`/api/vehicles/${v.id}`)).status, 204); await new Promise((r) => setTimeout(r, 300));
+    assert.equal(docs.has(`empresas/${id}/vehiculos/${v.id}`), false);
+  } finally { dir.off(); }
+});
+
+test('el pull trae el vehículo asignado al conductor (por su correo) con la ficha completa', async () => {
+  const drv = (await admin.client.post('/api/drivers', { name: 'Chofer Uno', email: 'chofer@codigo.mx' })).body;
+  await admin.client.post('/api/vehicles', { plate: 'XYZ-777', brand: 'Isuzu', model: 'ELF', year: 2021, kind: 'Camión', capacity_kg: 3500, economic_number: 'E-12', driver_id: drv.id });
+  const s = (await login({ companyCode: code, email: 'chofer@codigo.mx', pin: '4827' })).body;
+  const v = (await asUser(s.token, '/api/v1/sync/pull')).body.vehicle;
+  assert.deepEqual([v.plate, v.brand, v.model, v.year, v.kind, v.capacityKg, v.economicNumber, v.status, v.driver], ['XYZ-777', 'Isuzu', 'ELF', 2021, 'Camión', 3500, 'E-12', 'Activo', 'Chofer Uno']);
+});

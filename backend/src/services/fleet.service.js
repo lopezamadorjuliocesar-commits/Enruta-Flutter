@@ -20,6 +20,20 @@ function deviceFields(b) {
   if (errors.length) throw unprocessable(errors[0], 'DEVICE_INVALID');
   return { alias, imei, brand: nul(b.brand), model: nul(b.model), os: nul(b.os), osVersion: nul(b.os_version), phone: nul(b.phone), driverId: nul(b.driver_id), vehicleId: nul(b.vehicle_id), status: b.status || 'Activo' };
 }
+const VEHICLE_STATUSES = ['Activo', 'En ruta', 'Mantenimiento', 'Inactivo'];
+const VEHICLE_KINDS = ['Camioneta', 'Camión', 'Motocicleta', 'Automóvil', 'Remolque', 'Otro'];
+/** Ficha de vehículo (acepta snake_case y camelCase). */
+function vehicleFields(b, nowYear) {
+  const pick = (a, c) => (b[a] !== undefined ? b[a] : b[c]);
+  const plate = str(b.plate, 'La placa', { required: true, max: 20 }).toUpperCase();
+  const num = (v, label, max) => { if (v === undefined || v === null || v === '') return null; const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > max) throw unprocessable(`${label} no es válido.`, 'VEHICLE_INVALID'); return n; };
+  const year = num(b.year, 'El año', nowYear + 1); if (year !== null && (!Number.isInteger(year) || year < 1950)) throw unprocessable('El año no es válido.', 'VEHICLE_INVALID');
+  const kind = nul(b.kind); if (kind && !VEHICLE_KINDS.includes(kind)) throw unprocessable(`El tipo de unidad debe ser: ${VEHICLE_KINDS.join(', ')}.`, 'VEHICLE_INVALID');
+  const status = nul(b.status) || 'Activo'; if (!VEHICLE_STATUSES.includes(status)) throw unprocessable('Estado de vehículo no válido.', 'VEHICLE_INVALID');
+  return { plate, description: nul(b.description), brand: nul(b.brand), model: nul(b.model), year, kind, capacityKg: num(pick('capacity_kg', 'capacityKg'), 'La capacidad en kg', 1e6), capacityM3: num(pick('capacity_m3', 'capacityM3'), 'La capacidad en m³', 1e4),
+    economicNumber: nul(pick('economic_number', 'economicNumber')), status, driverId: nul(pick('driver_id', 'driverId')) };
+}
+
 function mapDbError(e) {
   if (!/UNIQUE|FOREIGN KEY/i.test(e.message || '')) return e;
   const m = e.message || '';
@@ -27,6 +41,7 @@ function mapDbError(e) {
   if (/imei_serial|devices_company_imei/.test(m)) return conflict('Ya existe un dispositivo con ese IMEI/serie.', 'DUPLICATE_IMEI');
   if (/driver_id|devices_company_driver/.test(m)) return conflict('Ese conductor ya tiene un dispositivo asignado.', 'DRIVER_TAKEN');
   if (/vehicle_id|devices_company_vehicle/.test(m)) return conflict('Ese vehículo ya tiene un dispositivo asignado.', 'VEHICLE_TAKEN');
+  if (/vehicles_company_econ/.test(m)) return conflict('Ya existe un vehículo con ese número económico.', 'DUPLICATE_ECONOMIC');
   if (/plate|vehicles_company_plate/.test(m)) return conflict('Ya existe un vehículo con esa placa.', 'DUPLICATE_PLATE');
   return conflict('Registro duplicado.', 'DUPLICATE');
 }
@@ -61,13 +76,14 @@ function createFleetService({ config, store, clock, bus, firebase }) {
 
   const vehicles = {
     list: (ctx) => store.read((r) => r.vehicles.list(ctx.companyId)),
+    async get(ctx, id) { const v = await store.read((r) => r.vehicles.get(ctx.companyId, id)); if (!v) throw notFound('Vehículo no encontrado.'); return v; },
     async create(ctx, b) {
-      const plate = str(b.plate, 'La placa', { required: true, max: 20 }).toUpperCase();
-      return guarded(() => store.tx(async (r) => { const v = await r.vehicles.create({ id: uuid(), companyId: ctx.companyId, plate, description: nul(b.description) }); await audit(r, ctx, 'vehicle.created', { entity: 'vehicle', entityId: v.id }); return v; }));
+      const f = vehicleFields(b, new Date(clock()).getFullYear());
+      return guarded(() => store.tx(async (r) => { const v = await r.vehicles.create({ id: uuid(), companyId: ctx.companyId, ...f }); await audit(r, ctx, 'vehicle.created', { entity: 'vehicle', entityId: v.id, detail: { plate: f.plate } }); return v; }));
     },
     async update(ctx, id, b) {
-      const plate = str(b.plate, 'La placa', { required: true, max: 20 }).toUpperCase();
-      return guarded(() => store.tx(async (r) => { if (!(await r.vehicles.update(ctx.companyId, id, { plate, description: nul(b.description) }))) throw notFound('Vehículo no encontrado.'); return r.vehicles.get(ctx.companyId, id); }));
+      const f = vehicleFields(b, new Date(clock()).getFullYear());
+      return guarded(() => store.tx(async (r) => { if (!(await r.vehicles.update(ctx.companyId, id, f))) throw notFound('Vehículo no encontrado.'); await audit(r, ctx, 'vehicle.updated', { entity: 'vehicle', entityId: id }); return r.vehicles.get(ctx.companyId, id); }));
     },
     async remove(ctx, id) { await store.tx(async (r) => { if (!(await r.vehicles.delete(ctx.companyId, id))) throw notFound('Vehículo no encontrado.'); await audit(r, ctx, 'vehicle.deleted', { entity: 'vehicle', entityId: id }); }); },
   };
@@ -77,13 +93,13 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     async get(ctx, id) { const d = await store.read((r) => r.devices.get(ctx.companyId, id)); if (!d) throw notFound('Dispositivo no encontrado.'); return d; },
     async create(ctx, b) {
       const f = deviceFields(b);
-      return guarded(() => store.tx(async (r) => { const d = await r.devices.create({ id: uuid(), companyId: ctx.companyId, ...f }); await audit(r, ctx, 'device.created', { entity: 'device', entityId: d.id, detail: { alias: f.alias } }); return d; }));
+      return guarded(() => store.tx(async (r) => { const d = await r.devices.create({ id: uuid(), companyId: ctx.companyId, ...f }); r.vehicles.touch(ctx.companyId, f.vehicleId); await audit(r, ctx, 'device.created', { entity: 'device', entityId: d.id, detail: { alias: f.alias } }); return d; }));
     },
     async update(ctx, id, b) {
       const f = deviceFields(b);
-      return guarded(() => store.tx(async (r) => { if (!(await r.devices.update(ctx.companyId, id, f))) throw notFound('Dispositivo no encontrado.'); await audit(r, ctx, 'device.updated', { entity: 'device', entityId: id }); return r.devices.get(ctx.companyId, id); }));
+      return guarded(() => store.tx(async (r) => { const before = await r.devices.get(ctx.companyId, id); if (!(await r.devices.update(ctx.companyId, id, f))) throw notFound('Dispositivo no encontrado.'); r.vehicles.touch(ctx.companyId, before?.vehicle_id); r.vehicles.touch(ctx.companyId, f.vehicleId); await audit(r, ctx, 'device.updated', { entity: 'device', entityId: id }); return r.devices.get(ctx.companyId, id); }));
     },
-    async remove(ctx, id) { await store.tx(async (r) => { if (!(await r.devices.delete(ctx.companyId, id))) throw notFound('Dispositivo no encontrado.'); await audit(r, ctx, 'device.deleted', { entity: 'device', entityId: id }); }); },
+    async remove(ctx, id) { await store.tx(async (r) => { const before = await r.devices.get(ctx.companyId, id); if (!(await r.devices.delete(ctx.companyId, id))) throw notFound('Dispositivo no encontrado.'); r.vehicles.touch(ctx.companyId, before?.vehicle_id); await audit(r, ctx, 'device.deleted', { entity: 'device', entityId: id }); }); },
 
     /** QR para un dispositivo ya registrado: invalida los anteriores y emite uno nuevo de un solo uso. */
     async linkToken(ctx, id) {
@@ -199,11 +215,14 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     return store.read(async (r) => {
       const company = await r.companies.get(device.companyId);
       const centerIds = device.centerIds ?? (await r.centers.list(device.companyId)).map((c) => c.id);   // sesión de usuario: solo sus centros
+      // Vehículo asignado: el del dispositivo vinculado o, con sesión de usuario, el del conductor con ese correo.
+      const veh = device.id ? await r.vehicles.forDevice(device.companyId, device.id) : (device.email ? await r.vehicles.forDriverEmail(device.companyId, device.email) : null);
       const products = (await r.products.list(device.companyId, {})).filter(changed);
       const clients = (await r.clients.list(device.companyId, centerIds, {})).filter(changed);
       return {
         serverTime, full: cutoff === null, company: { id: device.companyId, name: company?.legal_name ?? null },
         device: { id: device.id ?? null, alias: device.alias ?? null },
+        vehicle: veh ? { id: veh.id, plate: veh.plate, brand: veh.brand, model: veh.model, year: veh.year, kind: veh.kind, economicNumber: veh.economic_number, capacityKg: veh.capacity_kg, capacityM3: veh.capacity_m3, status: veh.status, driver: veh.effective_driver_name } : null,
         products: products.map((p) => ({ id: p.id, sku: p.sku, name: p.name, category: p.category || '', presentation: p.unit || p.description || '', priceCents: p.price_cents ?? 0, active: p.status === 'ACTIVE' })),
         clients: clients.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone || '', address: c.address || '', lat: c.lat ?? null, lng: c.lng ?? null, active: c.status === 'ACTIVE' })),
       };
@@ -231,7 +250,7 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     const v = nul(token); if (!v || v.length > 4096) throw badRequest('Token FCM inválido.');
     await store.tx((r) => r.pushTargets.setFcm(device.id, v)); return { ok: true };
   }
-  devices.positions = (ctx) => store.read(async (r) => (await r.devicePositions.list(ctx.companyId)).map((p) => ({ deviceId: p.device_id, alias: p.alias, lat: p.lat, lng: p.lng, accuracyM: p.accuracy_m, speedMps: p.speed_mps, heading: p.heading, recordedAt: p.recorded_at })));
+  devices.positions = (ctx) => store.read(async (r) => (await r.devicePositions.list(ctx.companyId)).map((p) => ({ deviceId: p.device_id, alias: p.alias, plate: p.vehicle_plate ?? null, vehicle: p.vehicle_label ?? null, driver: p.driver_name ?? null, vehicleStatus: p.vehicle_status ?? null, lat: p.lat, lng: p.lng, accuracyM: p.accuracy_m, speedMps: p.speed_mps, heading: p.heading, recordedAt: p.recorded_at })));
   return { drivers, vehicles, devices, syncIngest, syncPull, ingestPosition, setFcmToken, mobileLink: async (b) => {
     const out = await mobileLink(b); const jti = out._jti; const companyId = out._companyId;
     bus?.publish({ companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti } });

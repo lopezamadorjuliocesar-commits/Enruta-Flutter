@@ -46,6 +46,8 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
   private readonly platform = inject(PLATFORM_ID);
   private readonly appState = inject(EnrutaState);
   @Input() locate = true;
+  /** false = sin control de geolocalización del navegador (torre de control: jamás debe mostrar la ubicación de la computadora del administrador). */
+  @Input() browserLocation = true;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private map: any; private gl: any; private domMarkers: any[] = [];
   private geolocate: any;
@@ -64,14 +66,16 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
       this.zone.runOutsideAngular(() => {
         this.map = new this.gl.Map({ container: this.host.nativeElement, style: 'mapbox://styles/mapbox/streets-v12', center: [-99.1332, 19.4326], zoom: 10 });
         this.map.addControl(new this.gl.NavigationControl({ showCompass: false }), 'top-right');
-        const geolocate = new this.gl.GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 12000 }, trackUserLocation: false, showUserLocation: true, showAccuracyCircle: false, fitBoundsOptions: { maxZoom: 15 } });
-        this.map.addControl(geolocate, 'top-right');
-        geolocate.on('geolocate', () => { if (this.markers.length || this.lines.length) { this.fitted = false; this.draw(); } });
-        geolocate.on('error', (e: any) => {
-          if (geoNotified) return; geoNotified = true;
-          this.zone.run(() => this.appState.fail(e?.code === 1 ? 'Permiso de ubicación denegado. Actívalo en tu navegador para centrar el mapa en tu posición.' : 'No se pudo obtener tu ubicación actual.'));
-        });
-        this.geolocate = geolocate;
+        if (this.browserLocation) {
+          const geolocate = new this.gl.GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 12000 }, trackUserLocation: false, showUserLocation: true, showAccuracyCircle: false, fitBoundsOptions: { maxZoom: 15 } });
+          this.map.addControl(geolocate, 'top-right');
+          geolocate.on('geolocate', () => { if (this.markers.length || this.lines.length) { this.fitted = false; this.draw(); } });
+          geolocate.on('error', (e: any) => {
+            if (geoNotified) return; geoNotified = true;
+            this.zone.run(() => this.appState.fail(e?.code === 1 ? 'Permiso de ubicación denegado. Actívalo en tu navegador para centrar el mapa en tu posición.' : 'No se pudo obtener tu ubicación actual.'));
+          });
+          this.geolocate = geolocate;
+        }
         this.map.on('load', () => {
           this.map.addSource('lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
           this.map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': .82 } });
@@ -80,7 +84,7 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
           this.status.set('');
           this.map.resize();
           this.draw();
-          if (this.locate && 'geolocation' in navigator) timer(400).subscribe(() => this.geolocate?.trigger());
+          if (this.browserLocation && this.locate && 'geolocation' in navigator) timer(400).subscribe(() => this.geolocate?.trigger());
         });
         this.map.on('click', (event: any) => {
           if (this.pick) this.zone.run(() => this.picked.emit({ lat: event.lngLat.lat, lng: event.lngLat.lng }));

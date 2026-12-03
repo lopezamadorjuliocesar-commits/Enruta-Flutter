@@ -48,7 +48,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     let actor;
     try { actor = await fleet.deviceFromToken(deviceHeader || bearer); } catch (e) {
       if (deviceHeader || !bearer || e.code !== 'DEVICE_REQUIRED') throw e;       // no era un token de dispositivo: se prueba como sesión de usuario
-      const ctx = await auth.authenticate(bearer); actor = { id: null, alias: null, companyId: ctx.companyId, centerIds: ctx.accessibleCenterIds };
+      const ctx = await auth.authenticate(bearer); actor = { id: null, alias: null, email: ctx.email, companyId: ctx.companyId, centerIds: ctx.accessibleCenterIds };
     }
     res.set('Cache-Control', 'no-store').json(await fleet.syncPull(actor, req.query.since ? String(req.query.since) : null));
   }));
@@ -291,6 +291,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.delete('/drivers/:id', dev, wrap(async (req, res) => { await fleet.drivers.remove(req.ctx, req.params.id); res.status(204).end(); }));
   router.get('/vehicles', dev, wrap(async (req, res) => res.json(await fleet.vehicles.list(req.ctx))));
   router.post('/vehicles', dev, wrap(async (req, res) => res.status(201).json(await fleet.vehicles.create(req.ctx, req.body || {}))));
+  router.get('/vehicles/:id', dev, wrap(async (req, res) => res.json(await fleet.vehicles.get(req.ctx, req.params.id))));
   router.put('/vehicles/:id', dev, wrap(async (req, res) => res.json(await fleet.vehicles.update(req.ctx, req.params.id, req.body || {}))));
   router.delete('/vehicles/:id', dev, wrap(async (req, res) => { await fleet.vehicles.remove(req.ctx, req.params.id); res.status(204).end(); }));
   router.get('/devices', dev, wrap(async (req, res) => res.json(await fleet.devices.list(req.ctx))));

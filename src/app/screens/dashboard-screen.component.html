@@ -7,7 +7,7 @@
 </div>
 <div class="dashboard-grid">
   <section class="panel map-panel"><div class="panel-heading"><div><h2>Seguimiento de rutas</h2><p>Recorrido planeado y vehículos en ruta (real, simulado o sin señal).</p></div>@if (app.canAccess('routes')) { <button class="text-button" type="button" (click)="app.navigate('routes')">Ver rutas →</button> }</div>
-    <div class="map-holder"><app-route-map [markers]="app.overviewMarkers.concat($any(vehicleMarkers()), $any(deviceMarkers()))" [lines]="app.overviewLines" [height]="340" [fitOnce]="true" /></div>
+    <div class="map-holder"><app-route-map [markers]="app.overviewMarkers.concat($any(vehicleMarkers()), $any(deviceMarkers()))" [lines]="app.overviewLines" [height]="340" [fitOnce]="true" [browserLocation]="false" [locate]="false" /></div>
     @if (canTrack()) { <div class="panel-body-pad" data-testid="tower">
       @if (tracking.simulationsRunning().length) { <p class="sim-note" role="note">Hay simulaciones activas: los vehículos marcados como «Ubicación simulada» NO son GPS real.</p> }
       @if (tracking.error()) { <p class="sim-note" role="alert">{{ tracking.error() }}</p> }
@@ -16,8 +16,8 @@
         @for (v of tracking.vehicles(); track v.routeId) { <tr [attr.data-vehicle]="v.routeName"><td><strong>{{ v.routeName }}</strong></td><td>{{ v.operatorName || '—' }}</td><td><span [class]="badgeClass(v)">{{ badgeText(v) }}</span></td><td>{{ v.ageSeconds === null ? 'Sin posiciones' : 'hace ' + age(v.ageSeconds) }}</td>
           @if (canSimulate()) { <td><button class="secondary-button" type="button" [disabled]="simBusy() === v.routeId" (click)="toggleSimulation(v)">{{ tracking.isSimulating(v.routeId) ? 'Detener simulación' : 'Simular recorrido' }}</button></td> }</tr> }</tbody></table> }
       @else { <p class="hint-line">No hay rutas en ejecución. Cuando un repartidor inicie su ruta, aparecerá aquí con su ubicación real.</p> }
-      @if (tracking.devices().length) { <h3 class="tower-sub">Teléfonos con la app móvil</h3><table class="tower-table" data-testid="tower-devices"><thead><tr><th>Dispositivo</th><th>Estado</th><th>Último dato</th></tr></thead><tbody>
-        @for (d of tracking.devices(); track d.deviceId) { <tr [attr.data-device]="d.alias"><td><strong>{{ d.alias || 'Teléfono' }}</strong></td><td><span [class]="d.status === 'REAL' ? 'badge-real' : d.status === 'STALE' ? 'badge-stale' : 'badge-off'">{{ d.status === 'REAL' ? 'En vivo' : d.status === 'STALE' ? 'Desactualizado' : 'Desconectado' }}</span></td><td>hace {{ age(d.ageSeconds) }}</td></tr> }</tbody></table> }
+      @if (tracking.devices().length) { <h3 class="tower-sub">Teléfonos con la app móvil</h3><table class="tower-table" data-testid="tower-devices"><thead><tr><th>Dispositivo / vehículo</th><th>Conductor</th><th>Estado</th><th>Último dato</th></tr></thead><tbody>
+        @for (d of tracking.devices(); track d.deviceId) { <tr [attr.data-device]="d.alias"><td><strong>{{ d.alias || 'Teléfono' }}</strong>@if (d.plate) { <br><small>{{ d.plate }}{{ d.vehicle ? ' · ' + d.vehicle : '' }}</small> }</td><td>{{ d.driver || '—' }}</td><td><span [class]="d.status === 'REAL' ? 'badge-real' : d.status === 'STALE' ? 'badge-stale' : 'badge-off'">{{ d.status === 'REAL' ? 'En vivo' : d.status === 'STALE' ? 'Desactualizado' : 'Desconectado' }}</span></td><td>hace {{ age(d.ageSeconds) }}</td></tr> }</tbody></table> }
     </div> }
     @if (app.routes.length) { <div class="map-legend">@for (route of app.routes; track route.id) { <button type="button" (click)="app.openRoute(route)"><i [style.background]="route.color"></i>{{ route.name }}</button> }</div> }
     @else { <p class="hint-line map-hint">Aún no hay rutas. @if (app.canWrite('ruta')) { <button class="text-button" type="button" (click)="app.openCreate('ruta')">Crear primera ruta</button> }</p> }

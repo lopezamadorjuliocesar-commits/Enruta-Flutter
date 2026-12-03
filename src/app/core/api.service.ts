@@ -2,11 +2,16 @@ import { Injectable, inject } from '@angular/core';
 import { ApiClient } from './http/api-client';
 
 export interface ApiDriver { id: string; name: string; email: string | null; phone: string | null; }
-export interface ApiVehicle { id: string; plate: string; description: string | null; }
+export type VehicleStatus = 'Activo' | 'En ruta' | 'Mantenimiento' | 'Inactivo';
+export interface ApiVehicle {
+  id: string; plate: string; description: string | null; brand?: string | null; model?: string | null; year?: number | null; kind?: string | null;
+  capacity_kg?: number | null; capacity_m3?: number | null; economic_number?: string | null; status?: VehicleStatus; driver_id?: string | null;
+  driver_name?: string | null; effective_driver_name?: string | null; device_id?: string | null; device_alias?: string | null; created_at?: string;
+}
 export type DeviceStatus = 'Activo' | 'Inactivo' | 'Reparación' | 'Robado';
 export interface ApiDevice {
   id: string; alias: string; imei_serial: string; brand: string | null; model: string | null; os: string | null; os_version: string | null; phone: string | null;
-  driver_id: string | null; vehicle_id: string | null; status: DeviceStatus; driver_name: string | null; vehicle_plate: string | null;
+  driver_id: string | null; vehicle_id: string | null; status: DeviceStatus; driver_name: string | null; vehicle_plate: string | null; vehicle_brand?: string | null; vehicle_model?: string | null; vehicle_economic_number?: string | null; vehicle_status?: string | null;
   fcm_token: string | null; reported_model: string | null; reported_os: string | null; linked_at: string | null; created_at: string;
 }
 export interface LinkToken { token: string; jti: string; expiresAt: string; ttlSeconds: number; apiUrl?: string; linkUrl?: string; }
@@ -45,6 +50,8 @@ export class ApiService {
   createDriver(d: Partial<ApiDriver>): Promise<ApiDriver> { return this.request('POST', '/api/drivers', d); }
   vehicles(): Promise<ApiVehicle[]> { return this.request('GET', '/api/vehicles'); }
   createVehicle(v: Partial<ApiVehicle>): Promise<ApiVehicle> { return this.request('POST', '/api/vehicles', v); }
+  updateVehicle(id: string, v: Partial<ApiVehicle>): Promise<ApiVehicle> { return this.request('PUT', `/api/vehicles/${id}`, v); }
+  deleteVehicle(id: string): Promise<void> { return this.request('DELETE', `/api/vehicles/${id}`); }
   devices(): Promise<ApiDevice[]> { return this.request('GET', '/api/devices'); }
   device(id: string): Promise<ApiDevice> { return this.request('GET', `/api/devices/${id}`); }
   createDevice(d: Partial<ApiDevice>): Promise<ApiDevice> { return this.request('POST', '/api/devices', d); }

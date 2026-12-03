@@ -14,6 +14,7 @@ rules_version = '2';
 //   empresas/{empresaId}/alertas/{alertaId}     notificaciones (campo centroId, null = toda la empresa)
 //   empresas/{empresaId}                        código de empresa y `datosVersion` (hay datos nuevos)
 //   empresas/{empresaId}/usuarios/{userId}      estado del usuario (activo, pinVersion): lo lee el propio usuario en el teléfono
+//   empresas/{empresaId}/vehiculos/{vehicleId}  ficha del vehículo (placa, conductor, dispositivo, estado)
 //   codigos_empresa/{ENR-XXXX}                  índice código → empresa (solo backend)
 //   empresas/{empresaId}/vinculaciones/{jti}    estado del QR de vinculación (pending | linked) para que la web lo vea al instante
 //   empresas/{empresaId}/dispositivos/{deviceId}                  estado del teléfono (active | revoked) y `datosVersion` (hay datos nuevos): lo lee el propio teléfono
@@ -75,6 +76,12 @@ service cloud.firestore {
     // Índice de códigos de empresa: solo lo usa el backend (Admin SDK). Un cliente no puede listar ni adivinar códigos.
     match /codigos_empresa/{codigo} {
       allow read, write: if false;
+    }
+
+    // Vehículos de la empresa (ficha, conductor, dispositivo, estado): los lee cualquier usuario del panel; solo escribe el backend.
+    match /empresas/{empresaId}/vehiculos/{vehicleId} {
+      allow read: if mismaEmpresa(empresaId);
+      allow write: if false;
     }
 
     match /empresas/{empresaId}/vinculaciones/{jti} {

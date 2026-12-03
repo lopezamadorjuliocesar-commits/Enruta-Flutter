@@ -566,3 +566,36 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
 }
 .tower-sub { margin: 14px 0 6px; color: #22364b; font-size: 12px; }
 .pin-list { margin: 10px 0 14px; } .pin-value { font: 800 22px/1 ui-monospace, Menlo, monospace; letter-spacing: 6px; color: #14497a; user-select: all; }
+
+/* Dispositivos · tarjeta de detalle: nada se sale del contenedor blanco y el pie reparte sus tres botones por igual */
+.device-detail { min-width: 0; overflow: hidden; }
+.device-detail, .device-detail * { box-sizing: border-box; }
+.device-detail .panel-heading > div { min-width: 0; }
+.device-detail .tab-panel { padding: 16px 18px; gap: 12px; min-width: 0; max-width: 100%; }
+.device-detail .tab-panel .primary-button { width: 100%; max-width: 100%; }
+.device-detail .qr-card { width: 100%; max-width: 100%; }
+.device-detail .panel-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px 18px; align-items: stretch; }
+.device-detail .panel-footer > button { width: 100%; min-width: 0; padding-inline: 8px; white-space: normal; }
+@media (max-width: 420px) { .device-detail .panel-footer { grid-template-columns: minmax(0, 1fr); } }
+
+/* Usuarios y roles · «Permisos del rol»: selector, alta de rol y botones respetan el padding de la tarjeta */
+.role-panel { min-width: 0; overflow: hidden; }
+.role-panel, .role-panel * { box-sizing: border-box; }
+.role-panel .panel-heading { flex-direction: column; align-items: stretch; gap: 12px; }
+.role-panel .panel-heading > div { min-width: 0; }
+.role-panel .role-select { width: 100%; max-width: 100%; min-height: 38px; }
+.role-panel .inline-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 12px; margin: 0; padding: 16px 18px 18px; border-top: 1px solid #edf1f4; }
+.role-panel .inline-form label { min-width: 0; }
+.role-panel .inline-form input { width: 100%; max-width: 100%; }
+.role-panel .inline-form button { min-height: 43px; white-space: nowrap; }
+@media (max-width: 520px) { .role-panel .inline-form { grid-template-columns: minmax(0, 1fr); } .role-panel .inline-form button { width: 100%; } }
+
+/* Vehículos */
+.vehicles-layout, .vehicles-layout > * { min-width: 0; }
+.vehicle-row { width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer; }
+.vehicle-row.selected { background: #eef6fc; box-shadow: inset 3px 0 0 var(--blue, #1769aa); }
+.vehicles-toolbar { padding: 0 18px 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+.vehicles-toolbar .search-box { flex: 1 1 180px; min-width: 0; }
+.vehicle-detail { min-width: 0; overflow: hidden; }
+.vehicle-detail .detail-list { padding: 0 18px; }
+.vehicle-detail .panel-footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

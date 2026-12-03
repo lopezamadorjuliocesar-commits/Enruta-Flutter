@@ -14,7 +14,11 @@ export interface Vehicle {
 interface LiveDto { serverTime: string; thresholds: { staleSeconds: number; offlineSeconds: number }; vehicles: Vehicle[]; simulationsRunning: string[]; simulatorEnabled: boolean; }
 export type LiveState = 'LIVE' | 'SIMULATED' | 'NONE';
 /** Teléfono con app móvil vinculada: posición por DISPOSITIVO (hasta que la app tenga ruta del servidor). Siempre GPS real del teléfono. */
-export interface DevicePos { deviceId: string; alias: string | null; lat: number; lng: number; accuracyM?: number | null; speedMps?: number | null; recordedAt: string }
+export interface DevicePos {
+  deviceId: string; alias: string | null; lat: number; lng: number; accuracyM?: number | null; speedMps?: number | null; recordedAt: string;
+  /** Vehículo asignado al teléfono (módulo de Vehículos): placa, «marca modelo», conductor y estado de la unidad. */
+  plate?: string | null; vehicle?: string | null; driver?: string | null; vehicleStatus?: string | null;
+}
 export interface DeviceView extends DevicePos { ageSeconds: number; status: 'REAL' | 'STALE' | 'OFFLINE' }
 
 /**

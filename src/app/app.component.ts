@@ -34,6 +34,7 @@ import { ClientsScreenComponent } from './screens/clients-screen.component';
 import { PricesScreenComponent } from './screens/prices-screen.component';
 import { InventoryScreenComponent } from './screens/inventory-screen.component';
 import { UsersScreenComponent } from './screens/users-screen.component';
+import { VehiclesScreenComponent } from './screens/vehicles-screen.component';
 import { DevicesScreenComponent } from './screens/devices-screen.component';
 import { ProfileScreenComponent } from './screens/profile-screen.component';
 import { NotificationsScreenComponent } from './screens/notifications-screen.component';
@@ -103,6 +104,7 @@ export class AppComponent {
     inventory: InventoryScreenComponent,
     users: UsersScreenComponent,
     devices: DevicesScreenComponent,
+    vehicles: VehiclesScreenComponent,
     profile: ProfileScreenComponent,
     notifications: NotificationsScreenComponent,
     context: ContextScreenComponent,

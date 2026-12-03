@@ -21,7 +21,7 @@ import { TemplateFormat, TemplateKind, downloadTemplate as saveTemplate } from '
 export type View =
   | 'dashboard' | 'routes' | 'cartaporte' | 'planner' | 'approvals' | 'reports' | 'settlements' | 'audit'
   | 'configuration' | 'parameters' | 'forms' | 'publish' | 'brand' | 'import'
-  | 'products' | 'clients' | 'prices' | 'inventory' | 'users' | 'devices' | 'profile' | 'notifications' | 'context';
+  | 'products' | 'clients' | 'prices' | 'inventory' | 'users' | 'devices' | 'vehicles' | 'profile' | 'notifications' | 'context';
 export type AuthView = 'login' | 'verify' | 'recover' | 'register' | 'plan' | 'submitted' | 'permission' | 'expired';
 export type RecordKind = 'producto' | 'cliente' | 'ruta' | 'usuario' | 'dispositivo';
 type ImportTarget = 'clientes' | 'productos';
@@ -157,6 +157,7 @@ export class EnrutaState {
       { label: 'Marca e identidad', view: 'brand', icon: '✳' },
       { label: 'Usuarios y roles', view: 'users', icon: '♧' },
       { label: 'Dispositivos', view: 'devices', icon: '▣' },
+      { label: 'Vehículos', view: 'vehicles', icon: '⛟' },
     ] },
   ];
 
@@ -167,7 +168,7 @@ export class EnrutaState {
       configuration: 'Configuración de la empresa', parameters: 'Panel de parámetros', forms: 'Editor de formularios',
       publish: 'Publicar configuración', brand: 'Marca e identidad visual', import: 'Alta de empresa e importación',
       products: 'Catálogo de productos', clients: 'Clientes', prices: 'Listas de precios y promociones', inventory: 'Inventario y módulos',
-      users: 'Usuarios y roles', devices: 'Dispositivos', profile: 'Mi perfil', notifications: 'Notificaciones', context: 'Cambiar de contexto',
+      users: 'Usuarios y roles', devices: 'Dispositivos', vehicles: 'Vehículos', profile: 'Mi perfil', notifications: 'Notificaciones', context: 'Cambiar de contexto',
     };
     return titles[this.view];
   }
@@ -428,7 +429,7 @@ export class EnrutaState {
   private static readonly VIEW_PERMISSIONS: Partial<Record<View, string[]>> = {
     routes: ['routes.read'], planner: ['routes.write'], approvals: ['routes.approve'], reports: ['reports.read'], settlements: ['settlements.read'], audit: ['audit.read'],
     configuration: ['config.manage'], parameters: ['config.manage'], forms: ['config.manage'], publish: ['config.publish'], brand: ['config.manage'], import: ['import.run'],
-    products: ['catalog.read'], clients: ['clients.read'], prices: ['prices.read'], inventory: ['inventory.read'], users: ['users.read'], devices: ['devices.manage'], cartaporte: ['fiscal.manage'],
+    products: ['catalog.read'], clients: ['clients.read'], prices: ['prices.read'], inventory: ['inventory.read'], users: ['users.read'], devices: ['devices.manage'], vehicles: ['devices.manage'], cartaporte: ['fiscal.manage'],
   };
 
   can(code: string): boolean { return this.perms.can(code); }

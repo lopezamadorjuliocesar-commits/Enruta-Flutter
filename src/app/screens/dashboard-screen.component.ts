@@ -32,8 +32,9 @@ export class DashboardScreenComponent implements OnInit, OnDestroy {
 
   /** Teléfonos con app móvil: un marcador por dispositivo con su última posición. */
   readonly deviceMarkers = computed(() => this.tracking.devices().map((d, i) => ({
-    id: 9_500_000 + i, label: `📱 ${d.alias ?? 'Teléfono'}`, lat: d.lat, lng: d.lng, color: '#7564b2', vehicle: d.status,
-    detail: d.status === 'REAL' ? 'GPS del teléfono' : d.status === 'STALE' ? 'Desactualizado' : 'Desconectado', status: `Actualizado hace ${this.age(d.ageSeconds)}`,
+    id: 9_500_000 + i, label: `📱 ${d.plate ?? d.alias ?? 'Teléfono'}${d.driver ? ' · ' + d.driver : ''}`, lat: d.lat, lng: d.lng, color: '#7564b2', vehicle: d.status,
+    detail: [d.vehicle ? `Vehículo: ${d.vehicle}` : '', d.plate ? `Placa: ${d.plate}` : '', d.driver ? `Conductor: ${d.driver}` : '', d.vehicleStatus ? `Ruta/unidad: ${d.vehicleStatus}` : '', d.alias ? `Dispositivo: ${d.alias}` : '',
+      d.status === 'REAL' ? 'GPS del teléfono' : d.status === 'STALE' ? 'Desactualizado' : 'Desconectado'].filter(Boolean).join(' · '), status: `Actualizado hace ${this.age(d.ageSeconds)}`,
   })));
   private readonly firebase = inject(FirebaseLive);
   private readonly session = inject(SessionStore);

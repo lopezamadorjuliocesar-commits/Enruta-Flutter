@@ -1,0 +1,32 @@
+<div class="page-heading"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Vehículos</h1><p>{{ vehicles.length }} vehículos · ficha, conductor asignado y dispositivo vinculado. Se reflejan en la torre de control y en la app móvil.</p></div><button class="primary-button" type="button" data-testid="new-vehicle" (click)="openCreate()">＋ Nuevo vehículo</button></div>
+@if (loadError) { <div class="warning-row"><span>!</span>{{ loadError }} <button class="text-button" type="button" (click)="load()">Reintentar</button></div> }
+<div class="two-column vehicles-layout">
+  <section class="panel vehicles-list"><div class="panel-heading"><div><h2>Flota</h2><p>{{ filtered.length }} de {{ vehicles.length }}</p></div></div>
+    <div class="toolbar vehicles-toolbar"><input type="search" class="search-box" placeholder="Buscar placa, marca, conductor…" aria-label="Buscar vehículo" [(ngModel)]="search"><select class="filter-button" aria-label="Filtrar por estado" [(ngModel)]="statusFilter"><option>Todos</option>@for (s of statuses; track s) { <option>{{ s }}</option> }</select></div>
+    @if (loading) { <p class="hint-line" role="status">Cargando vehículos…</p> }
+    @else if (filtered.length) { <div class="record-list">@for (v of filtered; track v.id) { <button type="button" class="record-row vehicle-row" [class.selected]="selected?.id === v.id" [attr.data-vehicle]="v.plate" (click)="select(v)"><span class="record-avatar">⛟</span><span class="record-main"><strong>{{ v.plate }} · {{ title(v) }}</strong><small>{{ v.effective_driver_name || 'Sin conductor' }} · {{ v.device_alias || 'Sin dispositivo' }}{{ v.economic_number ? ' · ' + v.economic_number : '' }}</small></span><span class="status-pill" [class]="statusClass(v.status)">{{ v.status }}</span></button> }</div> }
+    @else { <div class="empty-state compact-empty"><span class="empty-icon">⛟</span><strong>{{ vehicles.length ? 'Sin resultados' : 'No hay vehículos registrados' }}</strong><p>{{ vehicles.length ? 'Cambia la búsqueda o el filtro.' : 'Registra tu primera unidad para asignarla a un conductor y a un dispositivo.' }}</p></div> }
+  </section>
+  <aside class="panel vehicle-detail">
+    @if (selected; as v) {
+      <div class="panel-heading"><div><h2>{{ v.plate }}</h2><p>{{ title(v) }}{{ v.year ? ' · ' + v.year : '' }}</p></div><span class="status-pill" [class]="statusClass(v.status)">{{ v.status }}</span></div>
+      <div class="detail-list"><div><span>Tipo de unidad</span><strong>{{ v.kind || '—' }}</strong></div><div><span>Número económico</span><strong>{{ v.economic_number || '—' }}</strong></div><div><span>Capacidad de carga</span><strong>{{ capacity(v) }}</strong></div><div><span>Conductor asignado</span><strong>{{ v.effective_driver_name || 'Sin asignar' }}</strong></div><div><span>Dispositivo vinculado</span><strong>{{ v.device_alias || 'Sin dispositivo' }}</strong></div>@if (v.description) { <div><span>Notas</span><strong>{{ v.description }}</strong></div> }</div>
+      <div class="panel-footer"><button class="secondary-button" type="button" (click)="openEdit(v)">Editar</button><button class="danger-button" type="button" (click)="remove(v)">Eliminar</button></div>
+    } @else { <div class="empty-state compact-empty"><span class="empty-icon">⛟</span><strong>Sin vehículo seleccionado</strong><p>Elige una unidad de la lista para ver su ficha.</p></div> }
+  </aside>
+</div>
+@if (dialogOpen) {
+  <div class="modal-backdrop" (click)="closeDialog()"><section class="modal-card wide" role="dialog" aria-modal="true" aria-label="Vehículo" (click)="$event.stopPropagation()"><button class="modal-close" type="button" aria-label="Cerrar" (click)="closeDialog()">×</button><span class="eyebrow">{{ editingId ? 'EDITAR' : 'NUEVO' }}</span><h2>{{ editingId ? 'Editar vehículo' : 'Agregar vehículo' }}</h2><p>Ficha de la unidad, capacidad y asignaciones.</p>
+    <form (ngSubmit)="save()">
+      <h3 class="sect-title">A · Identificación</h3>
+      <div class="form-two"><label>Placa / matrícula<input name="plate" [(ngModel)]="form.plate" placeholder="ABC-123" maxlength="20" required></label><label>Número económico<input name="eco" [(ngModel)]="form.economic_number" placeholder="Ej. E-07" maxlength="30"></label></div>
+      <div class="form-two"><label>Marca<input name="brand" [(ngModel)]="form.brand" placeholder="Nissan" maxlength="60"></label><label>Modelo<input name="model" [(ngModel)]="form.model" placeholder="NP300" maxlength="60"></label></div>
+      <div class="form-two"><label>Año<input name="year" type="number" inputmode="numeric" [(ngModel)]="form.year" placeholder="2022"></label><label>Tipo de unidad<select name="kind" [(ngModel)]="form.kind">@for (k of kinds; track k) { <option>{{ k }}</option> }</select></label></div>
+      <h3 class="sect-title">B · Capacidad y asignación</h3>
+      <div class="form-two"><label>Capacidad de carga (kg)<input name="kg" type="number" min="0" [(ngModel)]="form.capacity_kg" placeholder="1200"></label><label>Volumen (m³)<input name="m3" type="number" min="0" step="0.1" [(ngModel)]="form.capacity_m3" placeholder="8.5"></label></div>
+      <div class="form-two"><label>Conductor asignado<select name="driver" [(ngModel)]="form.driver_id"><option value="">Sin asignar</option>@for (d of drivers; track d.id) { <option [value]="d.id">{{ d.name }}</option> }</select></label><label>Estado<select name="status" [(ngModel)]="form.status">@for (s of statuses; track s) { <option>{{ s }}</option> }</select></label></div>
+      <label>Notas<input name="desc" [(ngModel)]="form.description" maxlength="200" placeholder="Opcional"></label>
+      <p class="hint-line">El dispositivo se enlaza desde <strong>Dispositivos</strong> (campo «Vehículo / Placa»).</p>
+      <div class="form-row end"><button class="secondary-button" type="button" (click)="closeDialog()">Cancelar</button><button class="primary-button" type="submit" [disabled]="saving">{{ saving ? 'Guardando…' : 'Guardar vehículo' }}</button></div>
+    </form></section></div>
+}

@@ -5,6 +5,7 @@
 //      empresas/{companyId}                 { codigo, nombre, estado, datosVersion }          ← el teléfono escucha datosVersion
 //      codigos_empresa/{ENR-XXXX}           { companyId, activo }                              ← índice para validar un código de forma remota
 //      empresas/{companyId}/usuarios/{uid}  { correo, companyCode, nombre, rol, activo, pinHabilitado, pinVersion } ← el teléfono cierra sesión si cambia
+//      empresas/{companyId}/vehiculos/{vehicleId} { placa, marca, modelo, anio, tipo, capacidadKg, capacidadM3, numeroEconomico, conductor, dispositivo, estado }
 //    El hash del PIN NUNCA sale de PostgreSQL.
 // Sin cuenta de servicio de Firebase solo se asignan los códigos (el resto no hace nada).
 
@@ -38,12 +39,26 @@ function createCompanyDirectory({ store, firebase, auth, clock = Date.now, logge
     return 'ok';
   }
 
+  async function syncVehicle(companyId, vehicleId, deleted = false) {
+    const path = `empresas/${companyId}/vehiculos/${vehicleId}`;
+    if (deleted) { await firebase.replicate(`el vehículo ${vehicleId}`, () => firebase.firestore.doc(path).delete()); return 'deleted'; }
+    const v = await store.read((r) => r.vehicles.get(companyId, vehicleId));
+    if (!v) { await firebase.replicate(`el vehículo ${vehicleId}`, () => firebase.firestore.doc(path).delete()); return 'gone'; }
+    await firebase.replicate(`el vehículo ${vehicleId}`, () => firebase.firestore.doc(path).set({
+      empresaId: companyId, vehicleId, placa: v.plate, marca: v.brand ?? null, modelo: v.model ?? null, anio: v.year ?? null, tipo: v.kind ?? null,
+      capacidadKg: v.capacity_kg ?? null, capacidadM3: v.capacity_m3 ?? null, numeroEconomico: v.economic_number ?? null,
+      conductorId: v.driver_id ?? null, conductor: v.effective_driver_name ?? null, dispositivoId: v.device_id ?? null, dispositivo: v.device_alias ?? null,
+      estado: v.status, actualizadoEn: now(),
+    }));
+    return 'ok';
+  }
+
   /** Eventos anotados por los repositorios (ya confirmados en PostgreSQL). Deduplica por clave. */
   async function handle(events) {
     if (!live) return;
-    const companies = new Set(); const users = new Set();
-    for (const e of events) { if (e.kind === 'company') companies.add(e.companyId); else if (e.kind === 'user') users.add(e.userId); }
-    try { for (const id of companies) await syncCompany(id); for (const id of users) await syncUser(id); } catch (e) { logger.warn?.(`[directory] ${e.message}`); }
+    const companies = new Set(); const users = new Set(); const vehicles = new Map();
+    for (const e of events) { if (e.kind === 'company') companies.add(e.companyId); else if (e.kind === 'user') users.add(e.userId); else if (e.kind === 'vehicle') vehicles.set(`${e.companyId}/${e.vehicleId}`, e); }
+    try { for (const id of companies) await syncCompany(id); for (const id of users) await syncUser(id); for (const e of vehicles.values()) await syncVehicle(e.companyId, e.vehicleId, !!e.deleted); } catch (e) { logger.warn?.(`[directory] ${e.message}`); }
   }
   const off = store.onCommit((events) => { void handle(events); });
 
@@ -52,9 +67,12 @@ function createCompanyDirectory({ store, firebase, auth, clock = Date.now, logge
     if (!live) return { companies: 0, users: 0 };
     const all = await store.read(async (r) => { const out = []; for (const c of await r.companies.listAll()) out.push({ c, users: await r.users.list(c.id) }); return out; });
     let users = 0;
-    for (const { c, users: list } of all) { await syncCompany(c.id); for (const u of list) { await syncUser(u.id); users += 1; } }
+    for (const { c, users: list } of all) {
+      await syncCompany(c.id); for (const u of list) { await syncUser(u.id); users += 1; }
+      for (const v of await store.read((r) => r.vehicles.list(c.id))) await syncVehicle(c.id, v.id);
+    }
     return { companies: all.length, users };
   }
-  return { assignMissingCodes, syncCompany, syncUser, syncAll, handle, off };
+  return { assignMissingCodes, syncCompany, syncUser, syncVehicle, syncAll, handle, off };
 }
 module.exports = { createCompanyDirectory };
