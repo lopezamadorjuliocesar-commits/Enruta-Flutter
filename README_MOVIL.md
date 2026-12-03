@@ -215,3 +215,18 @@ El administrador comparte tres datos desde el panel web: el **código de empresa
 | `sync/pull_controller.dart` | La descarga de catálogo y clientes usa la **sesión del usuario** (`Bearer`), sin necesidad de vincular el dispositivo por QR. |
 
 Sin Internet entra solo una cuenta que ya se sincronizó antes en ese teléfono (PIN local); si el servidor responde que no, **no** se cae a la cuenta local.
+
+
+## Jornada en vivo (sesión con el servidor)
+
+Con la sesión iniciada por código de empresa + correo + PIN, el conductor entra a **Mi jornada** (`/jornada`): todo se lee y se escribe contra la API pública
+(`/api/mobile/v1/*`, PostgreSQL), así que el panel web lo ve en tiempo real y funciona desde cualquier red. **Requiere conexión** (cada escritura lleva `Idempotency-Key`:
+un reintento por mala señal no duplica entregas ni cobros); el modo offline-first local (SQLite) sigue disponible para las cuentas locales.
+
+| Pantalla | Qué hace |
+|---|---|
+| `/jornada` (`live_route_screen.dart`) | Vehículo asignado (placa, marca, modelo, año, tipo, n.º económico, capacidad; viene del módulo Vehículos del panel), ruta del servidor, **Iniciar ruta**, lista ordenada de paradas con su pedido y estado. |
+| `/jornada/parada/:clientId` (`live_stop_screen.dart`) | **Registrar llegada** (GPS; si estás lejos pide motivo) → pedido del cliente con cantidades → **Entregado** (entrega total/parcial con motivo, cobro efectivo/transferencia/tarjeta, firma del cliente, cierre de visita) o **No entregado** (motivo de incidencia; sin llegada, omite la parada). |
+| `/jornada/mapa` | Pines de las paradas (por estado) y tu ubicación en tiempo real, que también se envía cada 15 s a la torre de control (`POST /mobile/v1/positions`). |
+| `/jornada/inventario` | Inventario a bordo: cargado, vendido, devuelto y restante (baja con cada entrega confirmada) + precios y promociones vigentes. |
+| `/jornada/corte` | Corte del día: vendido, cobrado por método, por cobrar, entregados/parciales/no entregados, sobrante; **Enviar corte al panel** cierra la ruta y abre la liquidación. |

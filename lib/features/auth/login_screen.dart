@@ -108,7 +108,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
       await db.setSetting('login.company', company);
       router.go(
         user.role == UserRole.driver
-            ? (permissionsSeen ? '/ruta' : '/permissions')
+            ? (permissionsSeen ? (ref.read(remoteSessionProvider) != null ? '/jornada' : '/ruta') : '/permissions')
             : '/negocio/entregas',
       );
     } on AuthException catch (e) {

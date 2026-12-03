@@ -21,6 +21,9 @@ import '../../features/closing/closed_screen.dart';
 import '../../features/closing/closing_screen.dart';
 import '../../features/closing/history_screens.dart';
 import '../../features/closing/device_link_screen.dart';
+import '../../features/live/live_close_screen.dart';
+import '../../features/live/live_route_screen.dart';
+import '../../features/live/live_stop_screen.dart';
 import '../../features/closing/sync_screen.dart';
 import '../../features/collection/audit_screen.dart';
 import '../../features/collection/collection_screen.dart';
@@ -200,7 +203,8 @@ const _sharedRoutes = [
   '/incidencia/',
 ];
 
-String homeFor(SessionState s) => s.isClient ? '/negocio/entregas' : '/ruta';
+/// Inicio por rol. Con sesión del servidor (código de empresa + correo + PIN) el conductor entra a su jornada en vivo.
+String homeFor(SessionState s, {bool remote = false}) => s.isClient ? '/negocio/entregas' : (remote ? '/jornada' : '/ruta');
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
@@ -217,12 +221,12 @@ final routerProvider = Provider<GoRouter>((ref) {
     final session = ref.read(sessionProvider);
     if (loc == '/splash') {
       return session.signedIn
-          ? homeFor(session)
+          ? homeFor(session, remote: ref.read(remoteSessionProvider) != null)
           : (boot.onboardingDone ? '/login' : '/welcome');
     }
     if (loc == '/dev') return AppConfig.devToolsEnabled ? null : '/login';
     if (!session.signedIn) return _publicRoutes.contains(loc) ? null : '/login';
-    if (_publicRoutes.contains(loc)) return homeFor(session);
+    if (_publicRoutes.contains(loc)) return homeFor(session, remote: ref.read(remoteSessionProvider) != null);
     final shared = _sharedRoutes.any((p) => loc == p || loc.startsWith(p));
     if (session.isClient) {
       return loc.startsWith('/negocio') || shared ? null : '/negocio/entregas';
@@ -319,6 +323,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       _r('/escaner', (s) => ScannerScreen(title: q(s, 'title'))),
       _r('/sync', (_) => const SyncStatusScreen()),
       _r('/sync/vincular', (_) => const DeviceLinkScreen()),
+      // ── Jornada en vivo (sesión con el servidor) ──
+      _r('/jornada', (_) => const LiveRouteScreen()),
+      _r('/jornada/parada/:clientId', (s) => LiveStopScreen(clientId: s.pathParameters['clientId']!)),
+      _r('/jornada/mapa', (_) => const LiveMapScreen()),
+      _r('/jornada/inventario', (_) => const LiveStockScreen()),
+      _r('/jornada/corte', (_) => const LiveCloseScreen()),
       _r(
         '/pedido/:id',
         (s) => OrderDetailScreen(orderId: s.pathParameters['id']!),

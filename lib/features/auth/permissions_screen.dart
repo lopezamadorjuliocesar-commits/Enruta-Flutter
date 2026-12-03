@@ -68,7 +68,7 @@ class _PermState extends ConsumerState<PermissionsScreen> with WidgetsBindingObs
         ],
         footer: PrimaryButton('Continuar', icon: Icons.arrow_forward, onPressed: () async {
           await ref.read(dbProvider).setSetting('permissions.seen', '1');
-          if (context.mounted) context.canPop() ? context.pop() : context.go('/ruta');
+          if (context.mounted) context.canPop() ? context.pop() : context.go(ref.read(remoteSessionProvider) != null ? '/jornada' : '/ruta');
         }),
       );
 

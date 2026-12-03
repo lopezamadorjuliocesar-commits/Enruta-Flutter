@@ -1,7 +1,23 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../services/server_pull_service.dart';
 import '../db/app_database.dart';
+
+/// Vehículo asignado al conductor (placa, marca, modelo, año, tipo, número económico y capacidad).
+class AssignedVehicle {
+  const AssignedVehicle({required this.plate, this.brand, this.model, this.year, this.kind, this.economicNumber, this.capacityKg, this.capacityM3, this.status, this.driver});
+  final String plate;
+  final String? brand, model, kind, economicNumber, status, driver;
+  final int? year;
+  final double? capacityKg, capacityM3;
+  String get title => [brand, model].where((e) => e != null && e.isNotEmpty).join(' ');
+  String get capacity => [if (capacityKg != null) '${capacityKg!.toStringAsFixed(capacityKg! % 1 == 0 ? 0 : 1)} kg', if (capacityM3 != null) '${capacityM3!.toStringAsFixed(capacityM3! % 1 == 0 ? 0 : 1)} m³'].join(' · ');
+  factory AssignedVehicle.fromJson(Map j) => AssignedVehicle(
+        plate: j['plate'] as String? ?? '', brand: j['brand'] as String?, model: j['model'] as String?, year: (j['year'] as num?)?.toInt(), kind: j['kind'] as String?,
+        economicNumber: j['economicNumber'] as String?, capacityKg: (j['capacityKg'] as num?)?.toDouble(), capacityM3: (j['capacityM3'] as num?)?.toDouble(), status: j['status'] as String?, driver: j['driver'] as String?);
+}
 
 class PullApplied {
   const PullApplied({this.products = 0, this.clients = 0, this.skipped = 0});
@@ -15,6 +31,18 @@ class PullRepository {
   PullRepository(this._d);
   final AppDatabase _d;
   static const cursorKey = 'remote.pull_cursor';
+  static const vehicleKey = 'remote.vehicle';
+
+  /// Vehículo asignado, tal como lo entregó el servidor en la última descarga.
+  Future<AssignedVehicle?> vehicle() async {
+    final raw = await _d.getSetting(vehicleKey);
+    if (raw == null) return null;
+    try {
+      return AssignedVehicle.fromJson(jsonDecode(raw) as Map);
+    } on Object {
+      return null;
+    }
+  }
 
   Future<String?> cursor() => _d.getSetting(cursorKey);
 
@@ -46,6 +74,8 @@ class PullRepository {
         }
       }
       await _d.setSetting(cursorKey, r.serverTime.isEmpty ? null : r.serverTime, t);
+      // Ficha del vehículo asignado (en cada descarga, completa o no: es un solo registro).
+      await _d.setSetting(vehicleKey, r.vehicle == null ? null : jsonEncode(r.vehicle), t);
     });
     return PullApplied(products: products, clients: clients, skipped: skipped);
   }

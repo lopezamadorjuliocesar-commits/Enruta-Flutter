@@ -174,3 +174,78 @@ window.drawRoute=async function(){
 };
 </script></body></html>
 ''';
+
+/// Marcador genérico para el mapa de la jornada en vivo (datos del servidor, sin entidades locales).
+class LiveMapMarker {
+  const LiveMapMarker({required this.n, required this.name, required this.address, required this.status, required this.lat, required this.lng, required this.color, this.active = false, this.pending = false});
+  final int n;
+  final String name, address, status, color;
+  final double lat, lng;
+  final bool active, pending;
+  Map<String, Object?> toJson() => {'n': n, 'name': name, 'address': address, 'status': status, 'lat': lat, 'lng': lng, 'color': color, 'active': active, 'pending': pending};
+}
+
+/// Mapa de la jornada en vivo: paradas de la ruta del servidor y la ubicación en tiempo real del teléfono (solo si existe).
+class LiveMapView extends StatefulWidget {
+  const LiveMapView({super.key, required this.markers, this.driver, this.driverLabel = 'Tu ubicación'});
+  final List<LiveMapMarker> markers;
+  final ({double lat, double lng})? driver;
+  final String driverLabel;
+  @override
+  State<LiveMapView> createState() => _LiveMapViewState();
+}
+
+class _LiveMapViewState extends State<LiveMapView> {
+  late final WebViewController _c;
+  bool _ready = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(AppColors.soft)
+      ..addJavaScriptChannel('Bridge', onMessageReceived: (m) {
+        if (!mounted) return;
+        if (m.message == 'ready') {
+          setState(() => _ready = true);
+          _push();
+        } else if (m.message.startsWith('error:')) {
+          setState(() => _error = m.message.substring(6));
+        }
+      })
+      ..loadHtmlString(_html(AppConfig.mapboxToken), baseUrl: 'https://enruta.app/');
+  }
+
+  void _push() {
+    if (!_ready) return;
+    final d = widget.driver;
+    _c.runJavaScript('window.setData(${jsonEncode([for (final m in widget.markers) m.toJson()])}, ${jsonEncode(d == null ? null : {'lat': d.lat, 'lng': d.lng, 'label': widget.driverLabel, 'age': ''})});');
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveMapView old) {
+    super.didUpdateWidget(old);
+    _push();
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        child: Stack(children: [
+          Positioned.fill(child: WebViewWidget(controller: _c)),
+          if (!_ready && _error == null) const Center(child: CircularProgressIndicator()),
+          if (_error != null || !AppConfig.hasMapbox)
+            Positioned(
+              left: 12,
+              right: 12,
+              top: 12,
+              child: Material(
+                color: AppColors.warningBg,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(padding: const EdgeInsets.all(10), child: Text(_error ?? 'Mapa no configurado (MAPBOX_ACCESS_TOKEN). Opera desde la lista de paradas.', style: const TextStyle(color: AppColors.warning, fontSize: 12.5))),
+              ),
+            ),
+        ]),
+      );
+}

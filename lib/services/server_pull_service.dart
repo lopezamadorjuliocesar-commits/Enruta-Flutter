@@ -32,7 +32,10 @@ class PulledClient {
 }
 
 class PullResult {
-  const PullResult({required this.serverTime, required this.full, required this.products, required this.clients});
+  const PullResult({required this.serverTime, required this.full, required this.products, required this.clients, this.vehicle});
+
+  /// Vehículo asignado al conductor/dispositivo (ficha completa del módulo de Vehículos); null si no tiene.
+  final Map<String, Object?>? vehicle;
   final String serverTime;
 
   /// true = descarga completa (sin cursor); false = solo lo modificado desde `since`.
@@ -69,6 +72,7 @@ class ServerPullService {
       }
       if (res.statusCode != 200) throw PullFailure((json['error'] as String?) ?? 'El servidor respondió ${res.statusCode}.');
       return PullResult(
+        vehicle: json['vehicle'] is Map ? Map<String, Object?>.from(json['vehicle'] as Map) : null,
         serverTime: json['serverTime'] as String? ?? '',
         full: json['full'] == true,
         products: [
