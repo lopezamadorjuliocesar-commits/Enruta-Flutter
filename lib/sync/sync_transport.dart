@@ -74,10 +74,13 @@ class NoBackendTransport implements SyncTransport {
 /// Respuestas: 200/201 → confirmada; 409 con `{"status":"duplicate"}` → ya
 /// aplicada (confirmada); 400/422/409 → rechazada; 401/403/408/429/5xx → reintento.
 class HttpSyncTransport implements SyncTransport {
-  HttpSyncTransport(this.baseUrl, {this.tokenProvider, this.timeout = const Duration(seconds: 20)});
+  HttpSyncTransport(this.baseUrl, {this.tokenProvider, this.timeout = const Duration(seconds: 20), this.onDeviceRevoked});
   final String baseUrl;
   final Future<String?> Function()? tokenProvider;
   final Duration timeout;
+
+  /// Se invoca cuando la API informa que el dispositivo fue desvinculado/revocado: la app deja de reintentar y pide vincular de nuevo.
+  final Future<void> Function()? onDeviceRevoked;
 
   @override
   bool get isConfigured => baseUrl.trim().isNotEmpty;
@@ -101,14 +104,20 @@ class HttpSyncTransport implements SyncTransport {
       final code = res.statusCode;
       String? msg;
       String? status;
+      String? errCode;
       try {
         final j = jsonDecode(body);
         if (j is Map) {
           msg = j['message'] as String?;
           status = j['status'] as String?;
+          errCode = j['code'] as String?;
         }
       } on FormatException {
         msg = null;
+      }
+      if (code == 401 && errCode == 'DEVICE_REVOKED') {
+        await onDeviceRevoked?.call();
+        return const PushResult(PushOutcome.retry, 'El panel desvinculó este dispositivo. Escanea un QR nuevo.');
       }
       if (code == 200 || code == 201 || code == 202) return const PushResult(PushOutcome.acknowledged);
       if (code == 409 && status == 'duplicate') return const PushResult(PushOutcome.acknowledged);

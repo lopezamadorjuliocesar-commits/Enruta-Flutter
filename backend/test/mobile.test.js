@@ -95,3 +95,19 @@ test('sincronización Flutter: la operación llega con la credencial del disposi
   assert.equal((await post(auth, { ...op, payload: 'no-objeto' })).status, 400);
   const rows = await app.db.prepare('SELECT * FROM sync_operations').all(); assert.equal(rows.length, 1); assert.equal(JSON.parse(rows[0].payload).stop_id, 42);
 });
+
+test('descarga Flutter (pull): catálogo y clientes con ids del servidor, incrementales por `since`, y la credencial revocada se corta', async () => {
+  const dev = await linkedDevice();
+  const pull = (token, qs = '') => fetch(`${app.baseUrl}/api/v1/sync/pull${qs}`, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  assert.equal((await pull('inventado')).status, 403);
+  const full = await pull(dev.deviceToken); assert.equal(full.status, 200); assert.equal(full.body.full, true);
+  assert.ok(full.body.clients.length >= 2 && full.body.clients.every((c) => c.id && c.name !== undefined));
+  assert.equal(full.body.device.id, dev.device.id);
+  const future = await pull(dev.deviceToken, `?since=${encodeURIComponent('2100-01-01T00:00:00.000Z')}`); assert.equal(future.body.full, false); assert.equal(future.body.clients.length, 0);
+  await new Promise((r) => setTimeout(r, 20));
+  const p = (await admin.client.post('/api/products', { name: 'Agua 1L', sku: 'AG-1', price: 12.5 })).body; assert.ok(p.id, JSON.stringify(p));
+  const after = await pull(dev.deviceToken, `?since=${encodeURIComponent(new Date(Date.parse(p.updatedAt) - 1).toISOString())}`);
+  assert.deepEqual(after.body.products.map((x) => [x.sku, x.priceCents, x.active]), [['AG-1', 1250, true]]);
+  assert.equal((await pull(dev.deviceToken, `?since=${encodeURIComponent(p.updatedAt)}`)).body.products.length, 0);
+  await admin.client.post(`/api/devices/${dev.device.id}/revoke`); const gone = await pull(dev.deviceToken); assert.equal(gone.status, 401); assert.equal(gone.body.code, 'DEVICE_REVOKED');
+});

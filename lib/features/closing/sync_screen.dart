@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/enums.dart';
+import '../../services/server_pull_service.dart';
 import '../../sync/sync_controller.dart';
 
 const _entityLabels = {
@@ -25,6 +26,27 @@ const _entityLabels = {
   'customer': 'Datos de negocio',
   'access_request': 'Solicitudes de acceso',
 };
+
+/// Descarga catálogo y clientes del servidor público con la credencial del dispositivo y los guarda en SQLite.
+Future<void> _pullFromServer(BuildContext context, WidgetRef ref) async {
+  final linked = ref.read(remoteEndpointProvider);
+  final company = ref.read(sessionProvider).company;
+  if (linked == null || company == null) {
+    snack(context, 'Vincula este teléfono con el QR del panel primero.', error: true);
+    return;
+  }
+  try {
+    final repo = ref.read(pullRepoProvider);
+    final r = await const ServerPullService().pull(linked.baseUrl, linked.deviceToken, since: await repo.cursor());
+    final applied = await repo.apply(company.id, r);
+    if (context.mounted) snack(context, 'Descarga completa: ${applied.summary}');
+  } on DeviceRevokedException catch (e) {
+    await ref.read(remoteEndpointProvider.notifier).clear(ref.read(dbProvider));
+    if (context.mounted) snack(context, e.message, error: true);
+  } on PullFailure catch (e) {
+    if (context.mounted) snack(context, e.message, error: true);
+  }
+}
 
 /// Estado veraz: red del dispositivo, datos locales y servidor por separado.
 /// Tener red no significa que el servidor esté disponible.
@@ -89,6 +111,17 @@ class SyncStatusScreen extends ConsumerWidget {
                 tone: linked == null ? Tone.neutral : Tone.success,
               ),
               onTap: () => context.push('/sync/vincular'),
+            ),
+            ListRow(
+              leading: Icon(
+                Icons.cloud_download_outlined,
+                color: linked == null ? AppColors.textSecondary : AppColors.info,
+              ),
+              title: 'Descargar datos del servidor',
+              subtitle: linked == null
+                  ? 'Disponible al vincular este teléfono con el panel.'
+                  : 'Trae productos, precios y clientes publicados en el panel web (solo lo que cambió desde la última descarga).',
+              onTap: linked == null ? null : () => _pullFromServer(context, ref),
             ),
             status(
               Icons.dns_outlined,

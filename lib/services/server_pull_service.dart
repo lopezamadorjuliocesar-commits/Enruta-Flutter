@@ -1,0 +1,99 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// La API indicó que este dispositivo ya no está vinculado (revocado por el panel o credencial inválida).
+class DeviceRevokedException implements Exception {
+  const DeviceRevokedException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class PullFailure implements Exception {
+  const PullFailure(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class PulledProduct {
+  const PulledProduct({required this.id, required this.sku, required this.name, required this.category, required this.presentation, required this.priceCents, required this.active});
+  final String id, sku, name, category, presentation;
+  final int priceCents;
+  final bool active;
+}
+
+class PulledClient {
+  const PulledClient({required this.id, required this.code, required this.name, required this.phone, required this.active});
+  final String id, name, phone;
+  final String? code;
+  final bool active;
+}
+
+class PullResult {
+  const PullResult({required this.serverTime, required this.full, required this.products, required this.clients});
+  final String serverTime;
+
+  /// true = descarga completa (sin cursor); false = solo lo modificado desde `since`.
+  final bool full;
+  final List<PulledProduct> products;
+  final List<PulledClient> clients;
+}
+
+/// Descarga catálogo y clientes (con los ids del servidor) desde la API pública con la credencial del dispositivo.
+/// `GET {base}/v1/sync/pull[?since=<cursor>]`.
+class ServerPullService {
+  const ServerPullService({this.timeout = const Duration(seconds: 30)});
+  final Duration timeout;
+
+  Future<PullResult> pull(String baseUrl, String deviceToken, {String? since}) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}/v1/sync/pull').replace(queryParameters: since == null ? null : {'since': since});
+      final req = await client.getUrl(uri).timeout(timeout);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $deviceToken');
+      req.headers.set('X-EnRuta-Client', 'mobile');
+      final res = await req.close().timeout(timeout);
+      final body = await utf8.decodeStream(res).timeout(timeout);
+      Map<String, Object?> json = const {};
+      try {
+        final j = jsonDecode(body);
+        if (j is Map<String, Object?>) json = j;
+      } on FormatException {
+        json = const {};
+      }
+      final code = json['code'];
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        throw DeviceRevokedException(code == 'DEVICE_REVOKED' ? 'El panel desvinculó este dispositivo. Escanea un QR nuevo para volver a sincronizar.' : 'Este dispositivo no está vinculado. Escanea el QR del panel.');
+      }
+      if (res.statusCode != 200) throw PullFailure((json['error'] as String?) ?? 'El servidor respondió ${res.statusCode}.');
+      return PullResult(
+        serverTime: json['serverTime'] as String? ?? '',
+        full: json['full'] == true,
+        products: [
+          for (final p in (json['products'] as List? ?? const []).whereType<Map>())
+            PulledProduct(
+              id: p['id'] as String,
+              sku: p['sku'] as String? ?? '',
+              name: p['name'] as String? ?? '',
+              category: p['category'] as String? ?? '',
+              presentation: p['presentation'] as String? ?? '',
+              priceCents: (p['priceCents'] as num?)?.toInt() ?? 0,
+              active: p['active'] != false,
+            ),
+        ],
+        clients: [
+          for (final c in (json['clients'] as List? ?? const []).whereType<Map>())
+            PulledClient(id: c['id'] as String, code: c['code'] as String?, name: c['name'] as String? ?? '', phone: c['phone'] as String? ?? '', active: c['active'] != false),
+        ],
+      );
+    } on TimeoutException {
+      throw const PullFailure('El servidor tardó demasiado en responder.');
+    } on SocketException {
+      throw const PullFailure('Sin conexión con el servidor.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

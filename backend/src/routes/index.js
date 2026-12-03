@@ -42,6 +42,11 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     const out = await fleet.syncIngest(device, req.get('idempotency-key'), req.body || {});
     res.status(out.inserted ? 201 : 409).json({ status: out.status });
   }));
+  router.get(['/v1/sync/pull', '/mobile/v1/sync/pull'], limiter(120, 60_000), wrap(async (req, res) => {
+    const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1];
+    const device = await fleet.deviceFromToken(req.get('x-device-token') || bearer);
+    res.set('Cache-Control', 'no-store').json(await fleet.syncPull(device, req.query.since ? String(req.query.since) : null));
+  }));
   router.get('/system/client-config', wrap(async (_req, res) => {
     const localMail = config.mailMode === 'local' && !config.production;
     const demoHint = localMail && !!(await store.read((r) => r.users.findByEmail('demo@enruta.mx')));   // solo si `seed:reset` sembró el perfil de prueba

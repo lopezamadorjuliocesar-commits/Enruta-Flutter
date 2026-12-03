@@ -18,6 +18,7 @@ import '../data/repositories/field_repository.dart';
 import '../data/repositories/finance_repository.dart';
 import '../data/repositories/order_repository.dart';
 import '../data/repositories/outbox_repository.dart';
+import '../data/repositories/pull_repository.dart';
 import '../data/repositories/workday_repository.dart';
 import '../data/seed/demo_seed.dart';
 import '../domain/entities.dart';
@@ -56,7 +57,7 @@ final syncTransportProvider = Provider<SyncTransport>((ref) {
   final linked = ref.watch(remoteEndpointProvider);
   if (linked != null) {
     final token = linked.deviceToken;
-    return HttpSyncTransport(linked.baseUrl, tokenProvider: () async => token);
+    return HttpSyncTransport(linked.baseUrl, tokenProvider: () async => token, onDeviceRevoked: () => ref.read(remoteEndpointProvider.notifier).clear(ref.read(dbProvider)));
   }
   final fallback = AppConfig.syncBaseUrl;
   return fallback != null ? HttpSyncTransport(fallback) : const NoBackendTransport();
@@ -234,6 +235,7 @@ final financeRepoProvider = Provider((ref) => FinanceRepository(ref.watch(dbProv
 final closingRepoProvider = Provider((ref) => ClosingRepository(ref.watch(dbProvider), ref.watch(workdayRepoProvider)));
 final fieldRepoProvider = Provider((ref) => FieldRepository(ref.watch(dbProvider), ref.watch(evidenceRepoProvider)));
 final outboxRepoProvider = Provider((ref) => OutboxRepository(ref.watch(dbProvider)));
+final pullRepoProvider = Provider((ref) => PullRepository(ref.watch(dbProvider)));
 final demoSeederProvider = Provider((ref) => DemoSeeder(ref.watch(dbProvider), ref.watch(pinHasherProvider)));
 final deviceServiceProvider = Provider((ref) => DeviceService(ref.watch(dbProvider)));
 /// Fábrica sustituible (pruebas) del servicio de cámara.

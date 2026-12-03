@@ -190,7 +190,26 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     if (inserted) bus?.publish({ companyId: device.companyId, type: 'sync.received', data: { deviceId: device.id, entity, operation: type } });
     return { inserted, status: inserted ? 'accepted' : 'duplicate' };
   }
-  return { drivers, vehicles, devices, syncIngest, mobileLink: async (b) => {
+  /** Descarga para la app Flutter (credencial de dispositivo): catálogo y clientes de la empresa con los ids del servidor.
+   *  `since` (ISO) limita a lo modificado después; `serverTime` es el cursor para la próxima descarga. Los inactivos viajan con active=false. */
+  async function syncPull(device, since = null) {
+    const cutoff = since && !Number.isNaN(Date.parse(since)) ? Date.parse(since) : null;
+    const changed = (row) => cutoff === null || Date.parse(row.updated_at || row.created_at) > cutoff;
+    const serverTime = t();
+    return store.read(async (r) => {
+      const company = await r.companies.get(device.companyId);
+      const centerIds = (await r.centers.list(device.companyId)).map((c) => c.id);
+      const products = (await r.products.list(device.companyId, {})).filter(changed);
+      const clients = (await r.clients.list(device.companyId, centerIds, {})).filter(changed);
+      return {
+        serverTime, full: cutoff === null, company: { id: device.companyId, name: company?.legal_name ?? null },
+        device: { id: device.id, alias: device.alias },
+        products: products.map((p) => ({ id: p.id, sku: p.sku, name: p.name, category: p.category || '', presentation: p.unit || p.description || '', priceCents: p.price_cents ?? 0, active: p.status === 'ACTIVE' })),
+        clients: clients.map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone || '', address: c.address || '', lat: c.lat ?? null, lng: c.lng ?? null, active: c.status === 'ACTIVE' })),
+      };
+    });
+  }
+  return { drivers, vehicles, devices, syncIngest, syncPull, mobileLink: async (b) => {
     const out = await mobileLink(b); const jti = out._jti; const companyId = out._companyId;
     bus?.publish({ companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti } });
     await mirrorLink(companyId, jti, { estado: 'linked', deviceId: out.device.id, alias: out.device.alias, vinculadoEn: t() });
