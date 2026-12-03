@@ -47,6 +47,16 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
     const device = await fleet.deviceFromToken(req.get('x-device-token') || bearer);
     res.set('Cache-Control', 'no-store').json(await fleet.syncPull(device, req.query.since ? String(req.query.since) : null));
   }));
+  const deviceAuth = (req) => fleet.deviceFromToken(req.get('x-device-token') || /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1]);
+  // Firebase para el teléfono: Custom Token (uid = id del dispositivo) con el que la app escucha SU documento en Firestore.
+  router.post('/v1/sync/firebase-token', limiter(60, 60_000), wrap(async (req, res) => {
+    const device = await deviceAuth(req); const fb = services.firebase;
+    if (!fb?.enabled) return res.json({ enabled: false });
+    res.set('Cache-Control', 'no-store').json({ enabled: true, token: await fb.deviceToken(device), projectId: fb.projectId, deviceId: device.id, companyId: device.companyId });
+  }));
+  // GPS del teléfono → PostgreSQL + torre de control (por dispositivo) · token FCM renovado por el teléfono.
+  router.post('/v1/sync/positions', limiter(240, 60_000), wrap(async (req, res) => res.json(await fleet.ingestPosition(await deviceAuth(req), req.body?.positions))));
+  router.put('/v1/sync/fcm-token', limiter(60, 60_000), wrap(async (req, res) => res.json(await fleet.setFcmToken(await deviceAuth(req), req.body?.token))));
   router.get('/system/client-config', wrap(async (_req, res) => {
     const localMail = config.mailMode === 'local' && !config.production;
     const demoHint = localMail && !!(await store.read((r) => r.users.findByEmail('demo@enruta.mx')));   // solo si `seed:reset` sembró el perfil de prueba
@@ -266,6 +276,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.get('/devices', dev, wrap(async (req, res) => res.json(await fleet.devices.list(req.ctx))));
   router.post('/devices/link-qr', dev, wrap(async (req, res) => res.status(201).json(await fleet.devices.linkQr(req.ctx))));
   router.get('/devices/link-qr/:jti', dev, wrap(async (req, res) => res.json(await fleet.devices.linkQrStatus(req.ctx, req.params.jti))));
+  router.get('/devices/positions', dev, wrap(async (req, res) => res.json(await fleet.devices.positions(req.ctx))));
   router.get('/devices/:id', dev, wrap(async (req, res) => res.json(await fleet.devices.get(req.ctx, req.params.id))));
   router.post('/devices', dev, wrap(async (req, res) => res.status(201).json(await fleet.devices.create(req.ctx, req.body || {}))));
   router.put('/devices/:id', dev, wrap(async (req, res) => res.json(await fleet.devices.update(req.ctx, req.params.id, req.body || {}))));

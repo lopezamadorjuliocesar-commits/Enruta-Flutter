@@ -12,6 +12,11 @@ export interface FirestorePosition { routeId: string; lat: number; lng: number; 
 /** Documento empresas/{empresa}/vinculaciones/{jti}: estado del QR (el secreto del QR nunca se replica). */
 export interface FirestoreLinkState { estado: 'pending' | 'linked'; deviceId?: string; alias?: string; expiraEn?: string }
 
+/** Documento empresas/{empresa}/alertas/{id} (réplica de las notificaciones del backend). */
+export interface FirestoreAlert { id: string; categoria: string; titulo: string; detalle: string | null; creadaEn: string; centroId: string | null }
+/** Documento empresas/{empresa}/dispositivos/{id}/posicion/actual: última posición GPS de un teléfono. */
+export interface FirestoreDevicePosition { deviceId: string; alias: string | null; lat: number; lng: number; accuracyM: number | null; speedMps: number | null; recordedAt: string }
+
 export type FirebaseState = 'OFF' | 'CONNECTING' | 'LIVE' | 'ERROR';
 
 /**
@@ -75,6 +80,40 @@ export class FirebaseLive {
       const app = getApps().find((a) => a.name === 'enruta') ?? initializeApp(cfg, 'enruta');
       await signInWithCustomToken(getAuth(app), token.token);
       return fs.onSnapshot(fs.doc(fs.getFirestore(app), `empresas/${companyId}/vinculaciones/${jti}`), (snap) => { if (snap.exists()) onChange(snap.data() as FirestoreLinkState); }, () => { /* el SSE y el sondeo cubren el caso */ });
+    } catch { return () => {}; }
+  }
+
+  /** Conexión autenticada con Custom Token (reutiliza la app 'enruta'). null si Firebase no está disponible. */
+  private async connect(): Promise<{ fs: typeof import('firebase/firestore'); app: import('firebase/app').FirebaseApp } | null> {
+    const cfg = (this.network.state() as { firebase?: FirebaseWebConfig | null }).firebase;
+    if (!cfg) return null;
+    const token = await this.api.get<{ enabled: boolean; token?: string }>('/firebase/token');
+    if (!token.enabled || !token.token) return null;
+    const [{ initializeApp, getApps }, { getAuth, signInWithCustomToken }, fs] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+    const app = getApps().find((a) => a.name === 'enruta') ?? initializeApp(cfg, 'enruta');
+    await signInWithCustomToken(getAuth(app), token.token);
+    return { fs, app };
+  }
+
+  /** Alertas de la empresa en tiempo real (las últimas 20; visibles para todos los usuarios de la empresa). Devuelve la baja. */
+  async watchAlerts(companyId: string, onAlert: (a: FirestoreAlert) => void): Promise<() => void> {
+    if (!companyId) return () => {};
+    try {
+      const c = await this.connect(); if (!c) return () => {};
+      const { fs, app } = c;
+      const q = fs.query(fs.collection(fs.getFirestore(app), `empresas/${companyId}/alertas`), fs.orderBy('creadaEn', 'desc'), fs.limit(20));
+      return fs.onSnapshot(q, (snap) => { for (const ch of snap.docChanges()) if (ch.type === 'added') onAlert({ ...(ch.doc.data() as Omit<FirestoreAlert, 'id'>), id: ch.doc.id }); }, () => { /* SSE y recarga cubren el caso */ });
+    } catch { return () => {}; }
+  }
+
+  /** Última posición de cada teléfono (por dispositivo, hasta que exista la ruta del servidor). Devuelve la baja de todos los oyentes. */
+  async watchDevicePositions(companyId: string, deviceIds: string[], onPosition: (p: FirestoreDevicePosition) => void): Promise<() => void> {
+    if (!companyId || !deviceIds.length) return () => {};
+    try {
+      const c = await this.connect(); if (!c) return () => {};
+      const { fs, app } = c; const db = fs.getFirestore(app);
+      const offs = deviceIds.map((id) => fs.onSnapshot(fs.doc(db, `empresas/${companyId}/dispositivos/${id}/posicion/actual`), (snap) => { if (snap.exists()) onPosition(snap.data() as FirestoreDevicePosition); }, () => { /* respaldo SSE */ }));
+      return () => offs.forEach((o) => o());
     } catch { return () => {}; }
   }
 

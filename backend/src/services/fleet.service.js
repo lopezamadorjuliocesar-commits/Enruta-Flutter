@@ -209,7 +209,30 @@ function createFleetService({ config, store, clock, bus, firebase }) {
       };
     });
   }
-  return { drivers, vehicles, devices, syncIngest, syncPull, mobileLink: async (b) => {
+  const finite = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+  /** GPS del teléfono (credencial de dispositivo): se conserva la última posición (PostgreSQL) y se difunde (SSE + Firestore vía device-sync). */
+  async function ingestPosition(device, list) {
+    if (!Array.isArray(list) || !list.length) throw badRequest('Envía al menos una posición.');
+    if (list.length > 100) throw badRequest('Máximo 100 posiciones por envío.');
+    const nowMs = clock(); const rows = [];
+    for (const p of list) {
+      const lat = finite(p?.lat, -90, 90); const lng = finite(p?.lng, -180, 180); const at = Date.parse(p?.recordedAt);
+      if (lat === null || lng === null || Number.isNaN(at) || at > nowMs + 5 * 60_000) continue;   // inválida o del futuro
+      rows.push({ lat, lng, at, accuracyM: finite(p.accuracy, 0, 1e6), speedMps: finite(p.speed, 0, 500), heading: finite(p.heading, 0, 360) });
+    }
+    if (!rows.length) throw badRequest('Ninguna posición es válida (lat, lng y recordedAt).');
+    const last = rows.reduce((a, b) => (b.at >= a.at ? b : a));
+    const recordedAt = new Date(last.at).toISOString();
+    await store.tx((r) => r.devicePositions.upsert({ deviceId: device.id, companyId: device.companyId, lat: last.lat, lng: last.lng, accuracyM: last.accuracyM, speedMps: last.speedMps, heading: last.heading, recordedAt, receivedAt: t() }));
+    bus?.publish({ companyId: device.companyId, type: 'device.position', data: { deviceId: device.id, alias: device.alias, lat: last.lat, lng: last.lng, accuracyM: last.accuracyM, speedMps: last.speedMps, heading: last.heading, recordedAt } });
+    return { accepted: rows.length, recordedAt };
+  }
+  async function setFcmToken(device, token) {
+    const v = nul(token); if (!v || v.length > 4096) throw badRequest('Token FCM inválido.');
+    await store.tx((r) => r.pushTargets.setFcm(device.id, v)); return { ok: true };
+  }
+  devices.positions = (ctx) => store.read(async (r) => (await r.devicePositions.list(ctx.companyId)).map((p) => ({ deviceId: p.device_id, alias: p.alias, lat: p.lat, lng: p.lng, accuracyM: p.accuracy_m, speedMps: p.speed_mps, heading: p.heading, recordedAt: p.recorded_at })));
+  return { drivers, vehicles, devices, syncIngest, syncPull, ingestPosition, setFcmToken, mobileLink: async (b) => {
     const out = await mobileLink(b); const jti = out._jti; const companyId = out._companyId;
     bus?.publish({ companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti } });
     await mirrorLink(companyId, jti, { estado: 'linked', deviceId: out.device.id, alias: out.device.alias, vinculadoEn: t() });

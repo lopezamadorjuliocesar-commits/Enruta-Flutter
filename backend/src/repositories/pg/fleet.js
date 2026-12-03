@@ -55,6 +55,22 @@ module.exports = function fleetRepos(conn) {
       async attachDevice(id, deviceId) { (await run('UPDATE device_link_tokens SET device_id=?, created_device_id=? WHERE id=?', deviceId, deviceId, id)); },
     },
     // Bandeja de sincronización de la app Flutter (idempotente por empresa + Idempotency-Key).
+    devicePositions: {
+      async upsert(p) { (await run(`INSERT INTO device_positions (device_id,company_id,lat,lng,accuracy_m,speed_mps,heading,recorded_at,received_at)
+             VALUES (@deviceId,@companyId,@lat,@lng,@accuracyM,@speedMps,@heading,@recordedAt,@receivedAt)
+             ON CONFLICT (device_id) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, accuracy_m=excluded.accuracy_m, speed_mps=excluded.speed_mps,
+               heading=excluded.heading, recorded_at=excluded.recorded_at, received_at=excluded.received_at WHERE device_positions.recorded_at <= excluded.recorded_at`, { accuracyM: null, speedMps: null, heading: null, ...p })); },
+      async list(companyId) { return (await all('SELECT p.*, d.alias FROM device_positions p JOIN devices d ON d.id=p.device_id WHERE p.company_id=? ORDER BY d.alias', companyId)); },
+    },
+    /** Dispositivos activos con token FCM a los que avisar: de toda la empresa, de un dispositivo o del conductor (usuario) asignado. */
+    pushTargets: {
+      async company(companyId) { return (await all("SELECT id, fcm_token FROM devices WHERE company_id=? AND status='Activo'", companyId)); },
+      async device(deviceId) { return (await all('SELECT id, company_id, fcm_token FROM devices WHERE id=?', deviceId)); },
+      async driverUser(companyId, userId) { return (await all(`SELECT d.id, d.fcm_token FROM devices d JOIN drivers dr ON dr.id=d.driver_id JOIN users u ON lower(u.email)=lower(dr.email)
+             WHERE d.company_id=? AND u.id=? AND d.status='Activo'`, companyId, userId)); },
+      async clearFcm(deviceId, token) { (await run('UPDATE devices SET fcm_token=NULL WHERE id=? AND fcm_token=?', deviceId, token)); },
+      async setFcm(deviceId, token) { (await run('UPDATE devices SET fcm_token=? WHERE id=?', token, deviceId)); },
+    },
     syncOps: {
       /** Inserta la operación; devuelve false si ya existía (duplicado). */
       async insert(o) { return (await run('INSERT INTO sync_operations (id,company_id,device_id,idempotency_key,entity,type,depends_on,payload,client_created_at,received_at) VALUES (@id,@companyId,@deviceId,@idempotencyKey,@entity,@type,@dependsOn,@payload,@clientCreatedAt,@receivedAt) ON CONFLICT (company_id, idempotency_key) DO NOTHING', { dependsOn: null, clientCreatedAt: null, ...o })).changes > 0; },

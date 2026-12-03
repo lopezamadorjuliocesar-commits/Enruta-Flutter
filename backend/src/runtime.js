@@ -26,6 +26,7 @@ const { createSettlementsService } = require('./services/settlements.service');
 const { createPortalService } = require('./services/portal.service');
 const { createOperatorService } = require('./services/operator.service');
 const { createFirebase, replicateBusToFirestore, replicateAlert } = require('./integrations/firebase');
+const { createDeviceSync } = require('./integrations/device-sync');
 const { CATALOG } = require('./services/permissions');
 const http = require('./middleware/http');
 const createRoutes = require('./routes');
@@ -49,6 +50,7 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const bus = new EventBus({ logger });
   const firebase = createFirebase(config, { logger });
   const untapFirebase = replicateBusToFirestore(bus, firebase);
+  const deviceSync = createDeviceSync({ firebase, store, bus, clock, logger });
   // Toda alerta confirmada en PostgreSQL se copia a Firestore (empresas/{empresa}/alertas/{id}).
   const offAlerts = firebase.enabled ? store.onCommit((events) => { for (const e of events) if (e.kind === 'notification') void replicateAlert(firebase, e.row); }) : () => {};
   const auth = createAuthService({ config, store, queue, adapters, clock, bus });
@@ -60,6 +62,10 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const execution = createExecutionService({ store, clock, bus, files, config: configSvc });
   const reports = createReportsService({ store, clock });
   const pricing = createPricingService({ store, clock });
+  // Cambios de catálogo/precios/clientes → aviso a los dispositivos (Firestore + FCM) para que descarguen (`pull`).
+  const notifying = (group, names) => { for (const n of names) { const f = group[n]; group[n] = async function (ctx, ...a) { const out = await f.call(group, ctx, ...a); bus.publish({ companyId: ctx.companyId, type: 'catalog.changed', data: { what: n } }); return out; }; } };
+  notifying(catalog.clients, ['create', 'update', 'remove']); notifying(catalog.products, ['create', 'update', 'remove']); notifying(catalog.importer, ['clients', 'products']);
+  notifying(pricing, ['saveList', 'deleteList', 'savePromotion', 'deletePromotion', 'saveDiscount', 'deleteDiscount']);
   const inventory = createInventoryService({ store, clock, queue, config: configSvc });
   const settlements = createSettlementsService({ store, clock, config: configSvc });
   const routes = createRoutesService({ store, clock, bus, config: configSvc, execution });
@@ -86,6 +92,6 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   app.use(http.errorHandler(logger));
 
   return { app, config, store, queue, services, adapters, files, clock, bus, firebase,
-    async close() { untapFirebase(); offAlerts(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
+    async close() { untapFirebase(); deviceSync.off(); offAlerts(); tracking.stopAll(); bus.closeAll(); await queue.stop(); await store.close(); } };
 }
 module.exports = { createRuntime };

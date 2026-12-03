@@ -111,3 +111,16 @@ test('descarga Flutter (pull): catálogo y clientes con ids del servidor, increm
   assert.equal((await pull(dev.deviceToken, `?since=${encodeURIComponent(p.updatedAt)}`)).body.products.length, 0);
   await admin.client.post(`/api/devices/${dev.device.id}/revoke`); const gone = await pull(dev.deviceToken); assert.equal(gone.status, 401); assert.equal(gone.body.code, 'DEVICE_REVOKED');
 });
+
+test('API del teléfono: GPS por dispositivo, token FCM y token de Firebase (apagado sin cuenta de servicio); el panel lee las posiciones', async () => {
+  const dev = await linkedDevice();
+  const call = (method, path, body, token = dev.deviceToken) => fetch(app.baseUrl + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-EnRuta-Client': 'mobile' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  assert.equal((await call('POST', '/api/v1/sync/positions', { positions: [] }, 'inventado')).status, 403);
+  assert.equal((await call('POST', '/api/v1/sync/positions', { positions: [{ lat: 'x' }] })).status, 400);
+  const ok = await call('POST', '/api/v1/sync/positions', { positions: [{ lat: 19.54, lng: -96.91, recordedAt: new Date(app.clock() - 1000).toISOString(), accuracy: 12 }] });
+  assert.equal(ok.status, 200); assert.equal(ok.body.accepted, 1);
+  const list = (await admin.client.get('/api/devices/positions')).body; assert.equal(list.find((p) => p.deviceId === dev.device.id).lat, 19.54);
+  assert.equal((await call('PUT', '/api/v1/sync/fcm-token', { token: 'fcm-nuevo' })).status, 200);
+  assert.equal((await app.db.prepare('SELECT fcm_token FROM devices WHERE id=?').get(dev.device.id)).fcm_token, 'fcm-nuevo');
+  assert.deepEqual((await call('POST', '/api/v1/sync/firebase-token', {})).body, { enabled: false });
+});

@@ -564,3 +564,4 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
   .price-form .add-field { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .price-form .add-field button { grid-column: 1 / -1; }
 }
+.tower-sub { margin: 14px 0 6px; color: #22364b; font-size: 12px; }

@@ -13,12 +13,22 @@ rules_version = '2';
 //   empresas/{empresaId}/posiciones/{routeId}   última posición de cada ruta (campo centroId)
 //   empresas/{empresaId}/alertas/{alertaId}     notificaciones (campo centroId, null = toda la empresa)
 //   empresas/{empresaId}/vinculaciones/{jti}    estado del QR de vinculación (pending | linked) para que la web lo vea al instante
+//   empresas/{empresaId}/dispositivos/{deviceId}                  estado del teléfono (active | revoked) y `datosVersion` (hay datos nuevos): lo lee el propio teléfono
+//   empresas/{empresaId}/dispositivos/{deviceId}/posicion/actual  última posición GPS del teléfono: la torre de control
+//
+// Custom Token del TELÉFONO (POST /api/v1/sync/firebase-token): uid = id del dispositivo, claims { empresaId, dispositivo: true, deviceId }.
+// Un teléfono solo puede leer SU documento; nunca vinculaciones, alertas ni posiciones. Nadie escribe desde el cliente.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Usuario del panel de esa empresa (los teléfonos llevan el claim `dispositivo` y se excluyen aquí).
     function mismaEmpresa(empresaId) {
-      return request.auth != null && request.auth.token.empresaId == empresaId;
+      return request.auth != null && request.auth.token.empresaId == empresaId && !('dispositivo' in request.auth.token);
+    }
+    function esDispositivo(empresaId, deviceId) {
+      return request.auth != null && request.auth.token.dispositivo == true
+        && request.auth.token.empresaId == empresaId && request.auth.token.deviceId == deviceId;
     }
     function veCentro(centroId) {
       return '*' in request.auth.token.centros || centroId == null || centroId in request.auth.token.centros;
@@ -30,7 +40,18 @@ service cloud.firestore {
     }
 
     match /empresas/{empresaId}/alertas/{alertaId} {
-      allow read: if mismaEmpresa(empresaId) && veCentro(resource.data.centroId);
+      // Visibles para todos los usuarios de la empresa (sin filtrar por centro por ahora).
+      allow read: if mismaEmpresa(empresaId);
+      allow write: if false;
+    }
+
+    match /empresas/{empresaId}/dispositivos/{deviceId} {
+      allow read: if esDispositivo(empresaId, deviceId) || (mismaEmpresa(empresaId) && request.auth.token.torre == true);
+      allow write: if false;
+    }
+
+    match /empresas/{empresaId}/dispositivos/{deviceId}/posicion/{docId} {
+      allow read: if mismaEmpresa(empresaId) && request.auth.token.torre == true;
       allow write: if false;
     }
 

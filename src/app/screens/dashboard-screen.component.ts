@@ -5,6 +5,8 @@ import { RouteMapComponent } from '../core/route-map.component';
 import type { EnrutaState } from '../core/enruta-state.service';
 import { PermissionStore } from '../core/rbac/permission.store';
 import { TrackingStore, Vehicle } from '../core/tracking.store';
+import { FirebaseLive } from '../core/firebase-live.service';
+import { SessionStore } from '../core/session/session.store';
 
 @Component({
   selector: 'app-dashboard-screen',
@@ -28,11 +30,24 @@ export class DashboardScreenComponent implements OnInit, OnDestroy {
     detail: this.badgeText(v), status: v.ageSeconds === null ? '' : `Actualizado hace ${this.age(v.ageSeconds)}`,
   })));
 
+  /** Teléfonos con app móvil: un marcador por dispositivo con su última posición. */
+  readonly deviceMarkers = computed(() => this.tracking.devices().map((d, i) => ({
+    id: 9_500_000 + i, label: `📱 ${d.alias ?? 'Teléfono'}`, lat: d.lat, lng: d.lng, color: '#7564b2', vehicle: d.status,
+    detail: d.status === 'REAL' ? 'GPS del teléfono' : d.status === 'STALE' ? 'Desactualizado' : 'Desconectado', status: `Actualizado hace ${this.age(d.ageSeconds)}`,
+  })));
+  private readonly firebase = inject(FirebaseLive);
+  private readonly session = inject(SessionStore);
+  private readonly seenAlerts = new Set<string>();
+  private offAlerts: (() => void) | null = null;
+
   ngOnInit(): void {
     void this.app.refreshOverviewRoutes();
     if (this.canTrack()) this.tracking.start();
+    // Alertas en tiempo real desde Firestore (todas las de la empresa); sin Firebase no hace nada.
+    const companyId = this.session.info()?.company.id ?? '';
+    void this.firebase.watchAlerts(companyId, (a) => { if (this.seenAlerts.has(a.id)) return; this.seenAlerts.add(a.id); this.app.addNotification(a.titulo, a.detalle ?? '', a.categoria); }).then((off) => { this.offAlerts = off; });
   }
-  ngOnDestroy(): void { this.tracking.stop(); }
+  ngOnDestroy(): void { this.tracking.stop(); this.offAlerts?.(); this.offAlerts = null; }
 
   badgeText(v: Vehicle): string { return v.status === 'REAL' ? 'Ubicación real' : v.status === 'SIMULATED' ? 'Ubicación simulada' : v.status === 'STALE' ? 'Desactualizado' : 'Desconectado'; }
   badgeClass(v: Vehicle): string { return v.status === 'REAL' ? 'badge-real' : v.status === 'SIMULATED' ? 'badge-sim' : v.status === 'STALE' ? 'badge-stale' : 'badge-off'; }

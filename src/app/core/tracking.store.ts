@@ -13,6 +13,9 @@ export interface Vehicle {
 }
 interface LiveDto { serverTime: string; thresholds: { staleSeconds: number; offlineSeconds: number }; vehicles: Vehicle[]; simulationsRunning: string[]; simulatorEnabled: boolean; }
 export type LiveState = 'LIVE' | 'SIMULATED' | 'NONE';
+/** Teléfono con app móvil vinculada: posición por DISPOSITIVO (hasta que la app tenga ruta del servidor). Siempre GPS real del teléfono. */
+export interface DevicePos { deviceId: string; alias: string | null; lat: number; lng: number; accuracyM?: number | null; speedMps?: number | null; recordedAt: string }
+export interface DeviceView extends DevicePos { ageSeconds: number; status: 'REAL' | 'STALE' | 'OFFLINE' }
 
 /**
  * Torre de control: posiciones de los vehículos con su ORIGEN (GPS real o simulador explícito) y frescura. El estado visible se
@@ -34,6 +37,8 @@ export class TrackingStore {
   readonly thresholds = signal({ staleSeconds: 120, offlineSeconds: 900 });
   readonly error = signal('');
   readonly loaded = signal(false);
+  readonly rawDevices = signal<DevicePos[]>([]);
+  private offDevices: (() => void) | null = null;
   private readonly now = signal(Date.now());
   private offsetMs = 0;
   private subs: Subscription | null = null;
@@ -47,6 +52,11 @@ export class TrackingStore {
       return { ...v, ageSeconds: age, status: age <= staleSeconds ? v.source : age <= offlineSeconds ? ('STALE' as const) : ('OFFLINE' as const) };
     });
   });
+  /** Teléfonos con su frescura recalculada con la hora del servidor (mismos umbrales que los vehículos). */
+  readonly devices = computed<DeviceView[]>(() => {
+    const nowMs = this.now() + this.offsetMs; const { staleSeconds, offlineSeconds } = this.thresholds();
+    return this.rawDevices().map((d) => { const age = Math.max(0, Math.round((nowMs - Date.parse(d.recordedAt)) / 1000)); return { ...d, ageSeconds: age, status: age <= staleSeconds ? 'REAL' as const : age <= offlineSeconds ? 'STALE' as const : 'OFFLINE' as const }; });
+  });
   readonly liveState = computed<LiveState>(() => {
     const list = this.vehicles();
     return list.some((v) => v.status === 'REAL') ? 'LIVE' : list.some((v) => v.status === 'SIMULATED') ? 'SIMULATED' : 'NONE';
@@ -57,21 +67,35 @@ export class TrackingStore {
   start(): void {
     if (this.subs) return;
     void this.load();
+    void this.loadDevices();
     this.subs = this.events.on('position').subscribe((e) => this.onPosition(e));
     this.subs.add(this.events.on('route.updated', 'route.assigned', 'route.cancelled').subscribe(() => void this.load()));
+    this.subs.add(this.events.on('device.position').subscribe((e) => this.onDevicePosition(e as unknown as DevicePos)));
     this.subs.add(timer(5000, 5000).subscribe(() => this.now.set(Date.now())));
     // Al cambiar de centro o de sesión, FirebaseLive se detiene solo; se vuelve a escuchar con el ámbito nuevo.
     this.subs.add(this.scope.cancel$.subscribe(() => { this.reset(); this.subs?.add(timer(0).subscribe(() => void this.watchFirestore())); }));
     void this.watchFirestore();
   }
-  stop(): void { this.subs?.unsubscribe(); this.subs = null; void this.firebase.stop(); }
+  stop(): void { this.subs?.unsubscribe(); this.subs = null; this.offDevices?.(); this.offDevices = null; void this.firebase.stop(); }
 
   private async watchFirestore(): Promise<void> {
     const info = this.session.info(); if (!info) return;
     const centers = info.activeCenterId ? [info.activeCenterId] : info.centers.map((c) => c.id);
     await this.firebase.watchPositions(info.company.id, centers, (p) => this.onPosition(p as unknown as ServerEvent));
   }
-  reset(): void { this.raw.set([]); this.simulationsRunning.set([]); this.loaded.set(false); this.error.set(''); }
+  /** Carga las últimas posiciones de los teléfonos (PostgreSQL) y, si hay Firebase, escucha cada uno en tiempo real. */
+  async loadDevices(): Promise<void> {
+    try {
+      const list = await this.api.get<DevicePos[]>('/devices/positions'); this.rawDevices.set(Array.isArray(list) ? list : []);
+      const info = this.session.info(); this.offDevices?.(); this.offDevices = null;
+      if (info && this.subs) { const off = await this.firebase.watchDevicePositions(info.company.id, this.rawDevices().map((d) => d.deviceId), (p) => this.onDevicePosition(p)); if (this.subs) this.offDevices = off; else off(); }
+    } catch { /* sin permiso o sin red: la torre sigue con las rutas */ }
+  }
+  private onDevicePosition(p: DevicePos): void {
+    if (!p?.deviceId || typeof p.lat !== 'number' || typeof p.lng !== 'number' || !p.recordedAt) return;
+    this.rawDevices.update((list) => (list.some((d) => d.deviceId === p.deviceId) ? list.map((d) => (d.deviceId === p.deviceId && Date.parse(p.recordedAt) >= Date.parse(d.recordedAt) ? { ...d, ...p } : d)) : [...list, p]));
+  }
+  reset(): void { this.rawDevices.set([]); this.raw.set([]); this.simulationsRunning.set([]); this.loaded.set(false); this.error.set(''); }
 
   async load(): Promise<void> {
     try {

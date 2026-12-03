@@ -11,6 +11,9 @@
 // Documentos que escribe (ver firestore.rules en la raíz):
 //   empresas/{companyId}/posiciones/{routeId}   última posición de cada ruta (REAL o SIMULATED)
 //   empresas/{companyId}/alertas/{notificationId}
+//   empresas/{companyId}/vinculaciones/{jti}                        estado del QR de vinculación
+//   empresas/{companyId}/dispositivos/{deviceId}                    estado del dispositivo móvil (active|revoked) y `datosVersion` (avisa que hay datos nuevos)
+//   empresas/{companyId}/dispositivos/{deviceId}/posicion/actual    última posición GPS del dispositivo
 const fs = require('fs');
 const path = require('path');
 
@@ -18,7 +21,7 @@ const path = require('path');
 const ESPERA_MAX_MS = 3000;
 
 function createFirebase(config, { logger = console, adminModule } = {}) {
-  const off = { enabled: false, projectId: null, reason: '', async customToken() { return null; }, async replicate() { return 'off'; }, firestore: null, auth: null };
+  const off = { enabled: false, projectId: null, reason: '', async customToken() { return null; }, async deviceToken() { return null; }, messaging: null, async replicate() { return 'off'; }, firestore: null, auth: null };
   if (!config.firebaseEnabled) return { ...off, reason: 'FIREBASE_ENABLED=false' };
   const file = path.resolve(config.backendRoot, config.firebaseCredentials);
   if (!fs.existsSync(file)) return { ...off, reason: `no existe ${file}` };
@@ -28,9 +31,10 @@ function createFirebase(config, { logger = console, adminModule } = {}) {
   const { initializeApp, cert, getApps } = adminModule?.app || require('firebase-admin/app');
   const { getAuth } = adminModule?.auth || require('firebase-admin/auth');
   const { getFirestore } = adminModule?.firestore || require('firebase-admin/firestore');
+  const { getMessaging } = adminModule?.messaging || require('firebase-admin/messaging');
   const name = `enruta-${account.project_id}`;
   const app = getApps().find((a) => a.name === name) || initializeApp({ credential: cert(account), projectId: account.project_id }, name);
-  const auth = getAuth(app); const firestore = getFirestore(app);
+  const auth = getAuth(app); const firestore = getFirestore(app); const messaging = getMessaging(app);
   logger.info?.(`[firebase] activo (proyecto ${account.project_id})`);
 
   async function replicate(description, write) {
@@ -43,7 +47,9 @@ function createFirebase(config, { logger = console, adminModule } = {}) {
   }
 
   return {
-    enabled: true, projectId: account.project_id, clientEmail: account.client_email, reason: '', auth, firestore, replicate,
+    enabled: true, projectId: account.project_id, clientEmail: account.client_email, reason: '', auth, firestore, messaging, replicate,
+    /** Custom Token del dispositivo móvil: uid = id del dispositivo; solo puede leer su propio documento (ver firestore.rules). */
+    async deviceToken(device) { return auth.createCustomToken(device.id, { empresaId: device.companyId, dispositivo: true, deviceId: device.id }); },
     /** Custom Token con los claims que usan firestore.rules. El uid es el id del usuario en PostgreSQL. */
     async customToken(ctx) {
       const centros = ctx.accessibleCenterIds.length > 15 ? ['*'] : ctx.accessibleCenterIds;
