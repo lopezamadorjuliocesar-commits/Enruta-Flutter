@@ -141,11 +141,17 @@ void main() {
     expect(find.text('Ruta Norte'), findsWidgets);
     expect(find.textContaining('1. Tienda Don Pepe'), findsOneWidget);
     expect(find.textContaining('Pedido: 4 pza'), findsOneWidget);
-    await tapText(tester, 'Actualizar datos');
+    // El pull inicial corre solo al iniciar sesión: el vehículo llega sin tocar nada ni recargar.
     await waitFor(tester, () => find.textContaining('NP300').evaluate().isNotEmpty);
+    expect(api.calls.where((c) => c == 'GET /v1/sync/pull').length, 1, reason: 'una descarga inicial tras el login');
     expect(find.textContaining('ABC-123 · Nissan NP300'), findsOneWidget);
     expect(find.textContaining('N.º económico E-07'), findsOneWidget);
     expect(find.textContaining('Capacidad 1200 kg · 8.5 m³'), findsOneWidget);
+
+    // «Actualizar datos» vuelve a descargar y la jornada se refresca sola.
+    await tapText(tester, 'Actualizar datos');
+    await waitFor(tester, () => api.calls.where((c) => c == 'GET /v1/sync/pull').length == 2);
+    expect(api.calls.where((c) => c == 'GET /v1/sync/pull').length, 2);
 
     // Iniciar ruta.
     await tapText(tester, 'Iniciar ruta');

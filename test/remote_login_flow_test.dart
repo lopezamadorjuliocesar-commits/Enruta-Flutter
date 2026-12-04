@@ -102,7 +102,12 @@ void main() {
     expect(h.container.read(sessionProvider).user!.id, remote.userId);
     expect(h.container.read(apiBaseProvider), '${api.url}/api');
 
-    // Pull con la sesión del usuario (Bearer de la sesión, no de un dispositivo).
+    // El pull inicial se ejecuta solo al iniciar sesión, con la sesión del usuario (Bearer de la sesión, no de un dispositivo).
+    await waitFor(tester, () => api.pulls >= 1);
+    expect(api.pulls, 1);
+    expect(api.lastPullAuth, 'Bearer sess-token');
+    expect((await h.container.read(catalogRepoProvider).products('c0mpany-1')).map((p) => p.name), ['Agua 1L'], reason: 'el catálogo ya está descargado al entrar');
+    api.lastPullAuth = null;
     final out = await drive(tester, () => h.container.read(pullControllerProvider).run());
     expect(out.ok, isTrue, reason: out.message);
     expect(api.lastPullAuth, 'Bearer sess-token');

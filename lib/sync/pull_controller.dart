@@ -38,6 +38,7 @@ class PullController {
       final repo = _ref.read(pullRepoProvider);
       final r = await const ServerPullService().pull(base, token, since: await repo.cursor());
       final applied = await repo.apply(companyId, r);
+      _ref.read(pullVersionProvider.notifier).bump(); // la UI (vehículo, ruta, catálogo) se actualiza sola
       return PullOutcome('Descarga completa: ${applied.summary}', ok: true);
     } on DeviceRevokedException catch (e) {
       if (session != null) {

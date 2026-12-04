@@ -25,6 +25,7 @@ import '../data/seed/demo_seed.dart';
 import '../domain/entities.dart';
 import '../domain/enums.dart';
 import '../services/device_link_service.dart';
+import '../sync/pull_controller.dart';
 import '../services/remote_auth_service.dart';
 import '../services/secure_store.dart';
 import '../data/repositories/remote_account_repository.dart';
@@ -248,6 +249,15 @@ final secureStoreProvider = Provider<SecureStore>((ref) => SecureStore(ref.watch
 final remoteAuthServiceProvider = Provider<RemoteAuthService>((_) => const RemoteAuthService());
 final remoteAccountRepoProvider = Provider((ref) => RemoteAccountRepository(ref.watch(dbProvider), ref.watch(pinHasherProvider)));
 
+/// Se incrementa cada vez que una descarga (`pull`) aplica datos: la jornada (ruta, vehículo, catálogo) se refresca sola, sin recargar la app.
+final pullVersionProvider = NotifierProvider<PullVersion, int>(PullVersion.new);
+
+class PullVersion extends Notifier<int> {
+  @override
+  int build() => 0;
+  void bump() => state++;
+}
+
 /// Sesión vigente con el servidor (null = sin sesión remota: cuentas locales de demostración). El token vive en el almacenamiento seguro.
 final remoteSessionProvider = NotifierProvider<RemoteSessionNotifier, RemoteSession?>(RemoteSessionNotifier.new);
 
@@ -365,6 +375,9 @@ class SessionController extends Notifier<SessionState> {
     final user = await login(s.companyCode, s.email, pin);
     await ref.read(remoteSessionProvider.notifier).save(s);
     await db.setSetting('remote.company_id', s.companyId);
+    // Pull inicial inmediato (vehículo, clientes, catálogo y precios), independiente de la pantalla: la jornada se refresca sola al terminar
+    // (pullVersionProvider), sin cerrar ni recargar la app. La ruta asignada y el inventario se cargan al abrir la jornada con esta misma sesión.
+    unawaited(ref.read(pullControllerProvider).run().timeout(const Duration(seconds: 20), onTimeout: () => const PullOutcome('La descarga inicial tardó demasiado; se reintentará.', ok: false)));
     return user;
   }
 

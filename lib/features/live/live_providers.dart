@@ -30,6 +30,7 @@ Future<String> liveErrorMessage(WidgetRef ref, Object e) async {
 
 /// Ruta del conductor: la que está en ejecución o, si no, la primera publicada.
 final liveRouteProvider = FutureProvider.autoDispose<LiveRoute?>((ref) async {
+  ref.watch(pullVersionProvider); // un pull nuevo (aviso del panel, login, «Actualizar datos») recarga la ruta
   final api = ref.watch(liveApiProvider);
   if (api == null) return null;
   final routes = await api.routes();
@@ -37,12 +38,18 @@ final liveRouteProvider = FutureProvider.autoDispose<LiveRoute?>((ref) async {
   return routes.firstWhere((r) => r.inProgress, orElse: () => routes.first);
 });
 
-final liveCatalogProvider = FutureProvider.autoDispose<List<LiveProduct>>((ref) async => await ref.watch(liveApiProvider)?.catalog() ?? const []);
+final liveCatalogProvider = FutureProvider.autoDispose<List<LiveProduct>>((ref) async {
+  ref.watch(pullVersionProvider);
+  return await ref.watch(liveApiProvider)?.catalog() ?? const [];
+});
 final liveReasonsProvider = FutureProvider.autoDispose<List<IncidentReason>>((ref) async => await ref.watch(liveApiProvider)?.incidentReasons() ?? const []);
 final liveSummaryProvider = FutureProvider.autoDispose.family<LiveSummary?, String>((ref, routeId) async => ref.watch(liveApiProvider)?.summary(routeId));
 
 /// Vehículo asignado (ficha completa descargada del servidor).
-final assignedVehicleProvider = FutureProvider.autoDispose<AssignedVehicle?>((ref) async => ref.watch(pullRepoProvider).vehicle());
+final assignedVehicleProvider = FutureProvider.autoDispose<AssignedVehicle?>((ref) async {
+  ref.watch(pullVersionProvider);
+  return ref.watch(pullRepoProvider).vehicle();
+});
 
 /// Ubicación en tiempo real del teléfono durante la ruta: se muestra en el mapa y se envía a la torre de control del panel web.
 class LiveTrackingState {
