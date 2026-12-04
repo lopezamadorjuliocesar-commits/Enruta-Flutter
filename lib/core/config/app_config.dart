@@ -6,9 +6,13 @@ import '../../services/device_link_service.dart';
 /// `--dart-define` o `--dart-define-from-file=config/env.json` (ver
 /// `config/env.example.json`). Ningún secreto vive en el código fuente.
 abstract final class AppConfig {
-  /// Token público de Mapbox (pk.*). Vacío ⇒ el mapa muestra “no configurado”
-  /// y la operación continúa desde la lista de paradas.
-  static const mapboxToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
+  /// Token PÚBLICO de Mapbox (pk.*; es público por diseño y el mismo que usa el panel web). Se puede sustituir en compilación con
+  /// `--dart-define=MAPBOX_ACCESS_TOKEN=pk...` o `config/env.json`; restríngelo por URL/paquete en tu cuenta de Mapbox.
+  static const _defaultMapboxToken = 'pk.eyJ1IjoianVsaW9jZXNhcmxvcGV6YW1kb3IiLCJhIjoiY213YjVxcXNjMDA2czMwb2NpZTMwcDU3cSJ9.PQmJ73qmNNfrAxLN8X6tRw';
+  static const _envMapboxToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
+
+  /// Un valor vacío en `config/env.json` (`"MAPBOX_ACCESS_TOKEN": ""`) también cae al token público de fábrica.
+  static String get mapboxToken => _envMapboxToken.trim().isEmpty ? _defaultMapboxToken : _envMapboxToken.trim();
 
   /// URL PÚBLICA (HTTPS) de la API de EnRuta, con o sin el sufijo `/api`
   /// (p. ej. `https://api.tu-dominio.com`). Es la misma que `PUBLIC_API_URL`

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'device_link_service.dart';
+import 'idempotency.dart';
 import 'net_error.dart';
 
 /// Respuesta del backend al pedir el Custom Token de Firebase del teléfono.
@@ -26,6 +27,7 @@ class DeviceApi {
       final req = await client.openUrl(method, uri).timeout(timeout);
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${e.deviceToken}');
       req.headers.set('X-EnRuta-Client', 'mobile');
+      if (isWriteMethod(method)) req.headers.set('Idempotency-Key', idempotencyHeader());
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.add(utf8.encode(jsonEncode(body)));

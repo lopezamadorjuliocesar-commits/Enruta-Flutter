@@ -56,20 +56,20 @@ void main() {
 
   test('operación: llegada, entrega con pedido, cobro, firma y cierre llevan Idempotency-Key y el cuerpo correcto', () async {
     reply = {'id': 'v1'};
-    expect(await api.arrive('r1', 'c1', lat: 19.5, lng: -96.9, key: 'k1'), 'v1');
+    expect(await api.arrive('r1', 'c1', lat: 19.5, lng: -96.9, key: 'key-0001'), 'v1');
     expect(calls.last.$2, '/api/mobile/v1/routes/r1/stops/c1/arrive');
     expect(calls.last.$3, {'lat': 19.5, 'lng': -96.9});
     reply = {'status': 'DELIVERED'};
     await api.delivery('v1', lines: [
       {'productId': 'p1', 'qtyPlanned': 5, 'qtyDelivered': 5}
-    ], orderId: 'o1', key: 'k2');
+    ], orderId: 'o1', key: 'key-0002');
     expect(calls.last.$3, {'lines': [{'productId': 'p1', 'qtyPlanned': 5, 'qtyDelivered': 5}], 'orderId': 'o1'});
-    await api.payment('v1', method: 'CASH', amountCents: 5000, key: 'k3');
+    await api.payment('v1', method: 'CASH', amountCents: 5000, key: 'key-0003');
     expect(calls.last.$3, {'method': 'CASH', 'amountCents': 5000});
-    await api.evidence('v1', kind: 'signature', png: Uint8List.fromList([1, 2, 3]), key: 'k4');
+    await api.evidence('v1', kind: 'signature', png: Uint8List.fromList([1, 2, 3]), key: 'key-0004');
     expect([calls.last.$2, calls.last.$3, calls.last.$4['ct']], ['/api/mobile/v1/visits/v1/evidence' 's?kind=signature', 3, 'image/png']);
-    await api.closeVisit('v1', key: 'k5');
-    expect(calls.map((c) => c.$4['key']).toList(), ['k1', 'k2', 'k3', 'k4', 'k5']);
+    await api.closeVisit('v1', key: 'key-0005');
+    expect(calls.map((c) => c.$4['key']).toList(), ['key-0001', 'key-0002', 'key-0003', 'key-0004', 'key-0005']);
   });
 
   test('no entregado: la entrega fallida lleva el motivo de incidencia', () async {

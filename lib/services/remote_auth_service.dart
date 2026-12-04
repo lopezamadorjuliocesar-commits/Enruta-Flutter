@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'idempotency.dart';
 import 'net_error.dart';
 
 /// El servidor rechazó la petición (credenciales, bloqueo, sesión cerrada…). Es una respuesta del servidor, NO un fallo de red.
@@ -86,6 +87,7 @@ class RemoteAuthService {
     try {
       final req = await client.openUrl(method, Uri.parse(url)).timeout(timeout);
       req.headers.set('X-EnRuta-Client', 'mobile');
+      if (isWriteMethod(method)) req.headers.set('Idempotency-Key', idempotencyHeader());
       if (token != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       if (body != null) {
         req.headers.contentType = ContentType.json;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'idempotency.dart';
 import 'net_error.dart';
 import 'remote_auth_service.dart';
 
@@ -150,7 +151,8 @@ class LiveApi {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${session.token}');
       req.headers.set('X-EnRuta-Client', 'mobile');
       req.headers.set('X-Client-Version', '1.1.0');
-      if (key != null) req.headers.set('Idempotency-Key', key);
+      // Toda escritura (POST/PUT/PATCH) lleva una Idempotency-Key válida; si la clave de dominio trae caracteres no permitidos se normaliza.
+      if (isWriteMethod(method) || key != null) req.headers.set('Idempotency-Key', idempotencyHeader(key));
       if (bytes != null) {
         req.headers.contentType = ContentType.parse(contentType ?? 'image/png');
         req.add(bytes);

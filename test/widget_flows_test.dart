@@ -55,10 +55,10 @@ void main() {
     h.go('/negocio/pedir');
     await settle(tester);
     expect(h.location, '/ruta');
-    // Mapa sin token: mensaje claro y operación desde la lista.
+    // Con el token público de Mapbox de fábrica el mapa ya no se declara «no configurado».
     h.go('/mapa');
     await settle(tester);
-    expect(find.text('Mapa no configurado'), findsOneWidget);
+    expect(find.text('Mapa no configurado'), findsNothing);
   });
 
   testWidgets(
