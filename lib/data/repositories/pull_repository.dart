@@ -32,6 +32,19 @@ class PullRepository {
   final AppDatabase _d;
   static const cursorKey = 'remote.pull_cursor';
   static const vehicleKey = 'remote.vehicle';
+  static const routesKey = 'remote.routes', inventoryKey = 'remote.inventory', catalogKey = 'remote.catalog';
+
+  /// Copia local de la última descarga (rutas / inventario / catálogo) como JSON; null si nunca se descargó.
+  Future<List<Object?>?> cached(String key) async {
+    final raw = await _d.getSetting(key);
+    if (raw == null) return null;
+    try {
+      final j = jsonDecode(raw);
+      return j is List ? j : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// Vehículo asignado, tal como lo entregó el servidor en la última descarga.
   Future<AssignedVehicle?> vehicle() async {
@@ -76,6 +89,10 @@ class PullRepository {
       await _d.setSetting(cursorKey, r.serverTime.isEmpty ? null : r.serverTime, t);
       // Ficha del vehículo asignado (en cada descarga, completa o no: es un solo registro).
       await _d.setSetting(vehicleKey, r.vehicle == null ? null : jsonEncode(r.vehicle), t);
+      // Lo operativo del conductor se guarda en SQLite como copia local: la jornada se puede consultar aunque falle la red.
+      if (r.routes != null) await _d.setSetting(routesKey, jsonEncode(r.routes), t);
+      if (r.inventory != null) await _d.setSetting(inventoryKey, jsonEncode(r.inventory), t);
+      if (r.catalog != null) await _d.setSetting(catalogKey, jsonEncode(r.catalog), t);
     });
     return PullApplied(products: products, clients: clients, skipped: skipped);
   }

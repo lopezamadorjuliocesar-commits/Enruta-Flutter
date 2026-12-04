@@ -82,6 +82,7 @@ class LiveRouteScreen extends ConsumerWidget {
           badge: StatusBadge(r.statusLabel, tone: r.inProgress ? Tone.info : Tone.neutral),
           actions: actions,
           children: [
+            if (ref.watch(liveFromCacheProvider) != null) InfoBanner('Sin conexión con el servidor: mostrando la última descarga guardada. ${ref.watch(liveFromCacheProvider)}', tone: Tone.warning, icon: Icons.cloud_off),
             _VehicleCard(plateFallback: r.vehiclePlate),
             if (r.published)
               PrimaryButton('Iniciar ruta', icon: Icons.play_arrow, onPressed: () async {

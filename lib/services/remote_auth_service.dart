@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'net_error.dart';
+
 /// El servidor rechazó la petición (credenciales, bloqueo, sesión cerrada…). Es una respuesta del servidor, NO un fallo de red.
 class RemoteAuthException implements Exception {
   const RemoteAuthException(this.message, {this.code, this.status});
@@ -50,6 +52,11 @@ class RemoteSession {
 
   bool get canDeliver => permissions.contains('deliveries.execute');
 
+  /// Misma sesión contra otra URL del servidor (p. ej. cambió el túnel; el token sigue siendo válido si es el mismo backend).
+  RemoteSession withApiBase(String base) => RemoteSession(
+        apiBase: base, token: token, companyId: companyId, companyCode: companyCode, companyName: companyName, userId: userId, email: email, fullName: fullName,
+        phone: phone, role: role, permissions: permissions, pinVersion: pinVersion, firebaseToken: firebaseToken);
+
   Map<String, Object?> toJson() => {
         'apiBase': apiBase, 'token': token, 'companyId': companyId, 'companyCode': companyCode, 'companyName': companyName, 'userId': userId,
         'email': email, 'fullName': fullName, 'phone': phone, 'role': role, 'permissions': permissions, 'pinVersion': pinVersion,
@@ -94,12 +101,9 @@ class RemoteAuthService {
         json = const {};
       }
       return (res.statusCode, json);
-    } on TimeoutException {
-      throw const RemoteUnavailable('El servidor tardó demasiado en responder. Revisa tu conexión a Internet.');
-    } on SocketException {
-      throw const RemoteUnavailable('No hay conexión con el servidor. Revisa tu conexión a Internet.');
-    } on HandshakeException {
-      throw const RemoteUnavailable('No se pudo establecer una conexión segura con el servidor.');
+    } on Object catch (e) {
+      if (e is RemoteAuthException) rethrow;
+      throw RemoteUnavailable(describeNetworkError(e, Uri.parse(url)));
     } finally {
       client.close(force: true);
     }

@@ -28,19 +28,46 @@ Future<String> liveErrorMessage(WidgetRef ref, Object e) async {
   return 'No se pudo completar la acción. Intenta de nuevo.';
 }
 
-/// Ruta del conductor: la que está en ejecución o, si no, la primera publicada.
+/// ¿Se están mostrando datos de la última descarga guardada en SQLite (sin conexión con el servidor)?
+final liveFromCacheProvider = NotifierProvider<LiveFromCache, String?>(LiveFromCache.new);
+
+class LiveFromCache extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? reason) => state = reason;
+}
+
+/// Ruta del conductor: la que está en ejecución o, si no, la primera publicada. Con red viene del servidor; si el servidor no responde se muestra la copia
+/// de la última descarga (SQLite) para poder consultar la ruta, y se avisa con el motivo exacto.
 final liveRouteProvider = FutureProvider.autoDispose<LiveRoute?>((ref) async {
   ref.watch(pullVersionProvider); // un pull nuevo (aviso del panel, login, «Actualizar datos») recarga la ruta
   final api = ref.watch(liveApiProvider);
   if (api == null) return null;
-  final routes = await api.routes();
+  List<LiveRoute> routes;
+  try {
+    routes = await api.routes();
+    Future.microtask(() => ref.mounted ? ref.read(liveFromCacheProvider.notifier).set(null) : null);
+  } on RemoteUnavailable catch (e) {
+    final cached = await ref.read(pullRepoProvider).cached(PullRepository.routesKey);
+    if (cached == null) rethrow;
+    routes = [for (final r in cached.whereType<Map>()) LiveRoute.fromJson(r)];
+    Future.microtask(() => ref.mounted ? ref.read(liveFromCacheProvider.notifier).set(e.message) : null);
+  }
   if (routes.isEmpty) return null;
   return routes.firstWhere((r) => r.inProgress, orElse: () => routes.first);
 });
 
 final liveCatalogProvider = FutureProvider.autoDispose<List<LiveProduct>>((ref) async {
   ref.watch(pullVersionProvider);
-  return await ref.watch(liveApiProvider)?.catalog() ?? const [];
+  final api = ref.watch(liveApiProvider);
+  if (api == null) return const [];
+  try {
+    return await api.catalog();
+  } on RemoteUnavailable {
+    final cached = await ref.read(pullRepoProvider).cached(PullRepository.catalogKey);
+    if (cached == null) rethrow;
+    return [for (final p in cached.whereType<Map>()) LiveProduct.fromJson(p)];
+  }
 });
 final liveReasonsProvider = FutureProvider.autoDispose<List<IncidentReason>>((ref) async => await ref.watch(liveApiProvider)?.incidentReasons() ?? const []);
 final liveSummaryProvider = FutureProvider.autoDispose.family<LiveSummary?, String>((ref, routeId) async => ref.watch(liveApiProvider)?.summary(routeId));
@@ -59,7 +86,8 @@ class LiveTrackingState {
   final String? error;
 }
 
-final liveTrackingProvider = NotifierProvider.autoDispose<LiveTracking, LiveTrackingState>(LiveTracking.new);
+/// NO es autoDispose: el GPS sigue enviándose aunque el conductor salga de las pantallas de la jornada (hasta el corte o cerrar sesión).
+final liveTrackingProvider = NotifierProvider<LiveTracking, LiveTrackingState>(LiveTracking.new);
 
 class LiveTracking extends Notifier<LiveTrackingState> {
   StreamSubscription<LocationFix>? _sub;
@@ -69,6 +97,10 @@ class LiveTracking extends Notifier<LiveTrackingState> {
   @override
   LiveTrackingState build() {
     ref.onDispose(() => unawaited(_sub?.cancel()));
+    // Al cerrar la sesión remota se deja de enviar la ubicación.
+    ref.listen(remoteSessionProvider, (_, next) {
+      if (next == null) stop();
+    });
     return const LiveTrackingState();
   }
 

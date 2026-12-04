@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'net_error.dart';
 import 'remote_auth_service.dart';
 
 /// Respuesta de error del servidor en la operación en vivo (validación, regla de negocio, sesión cerrada…).
@@ -171,12 +172,10 @@ class LiveApi {
         throw LiveApiException((m['error'] as String?) ?? 'El servidor respondió ${res.statusCode}.', code: m['code'] as String?, status: res.statusCode, extra: extra);
       }
       return json;
-    } on TimeoutException {
-      throw const RemoteUnavailable('El servidor tardó demasiado en responder. Revisa tu conexión a Internet.');
-    } on SocketException {
-      throw const RemoteUnavailable('Sin conexión con el servidor. Revisa tu conexión a Internet.');
-    } on HandshakeException {
-      throw const RemoteUnavailable('No se pudo establecer una conexión segura con el servidor.');
+    } on LiveApiException {
+      rethrow;
+    } on Object catch (e) {
+      throw RemoteUnavailable(describeNetworkError(e, Uri.parse('${session.apiBase}$path')));
     } finally {
       client.close(force: true);
     }

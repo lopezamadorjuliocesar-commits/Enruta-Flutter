@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'net_error.dart';
+
 /// La API indicó que este dispositivo ya no está vinculado (revocado por el panel o credencial inválida).
 class DeviceRevokedException implements Exception {
   const DeviceRevokedException(this.message);
@@ -32,7 +34,10 @@ class PulledClient {
 }
 
 class PullResult {
-  const PullResult({required this.serverTime, required this.full, required this.products, required this.clients, this.vehicle});
+  const PullResult({required this.serverTime, required this.full, required this.products, required this.clients, this.vehicle, this.routes, this.inventory, this.catalog});
+
+  /// Con sesión de usuario: rutas asignadas (paradas y pedidos), inventario a bordo y catálogo con precios/promociones vigentes (JSON tal cual).
+  final List<Object?>? routes, inventory, catalog;
 
   /// Vehículo asignado al conductor/dispositivo (ficha completa del módulo de Vehículos); null si no tiene.
   final Map<String, Object?>? vehicle;
@@ -70,8 +75,11 @@ class ServerPullService {
       if (res.statusCode == 401 || res.statusCode == 403) {
         throw DeviceRevokedException(code == 'DEVICE_REVOKED' ? 'El panel desvinculó este dispositivo. Escanea un QR nuevo para volver a sincronizar.' : 'Este dispositivo no está vinculado. Escanea el QR del panel.');
       }
-      if (res.statusCode != 200) throw PullFailure((json['error'] as String?) ?? 'El servidor respondió ${res.statusCode}.');
+      if (res.statusCode != 200) throw PullFailure(describeHttpStatus(res.statusCode, uri.host, serverMessage: json['error'] as String?));
       return PullResult(
+        routes: json['routes'] as List?,
+        inventory: json['inventory'] as List?,
+        catalog: json['catalog'] as List?,
         vehicle: json['vehicle'] is Map ? Map<String, Object?>.from(json['vehicle'] as Map) : null,
         serverTime: json['serverTime'] as String? ?? '',
         full: json['full'] == true,
@@ -92,10 +100,14 @@ class ServerPullService {
             PulledClient(id: c['id'] as String, code: c['code'] as String?, name: c['name'] as String? ?? '', phone: c['phone'] as String? ?? '', active: c['active'] != false),
         ],
       );
-    } on TimeoutException {
-      throw const PullFailure('El servidor tardó demasiado en responder.');
-    } on SocketException {
-      throw const PullFailure('Sin conexión con el servidor.');
+    } on PullFailure {
+      rethrow;
+    } on DeviceRevokedException {
+      rethrow;
+    } on FormatException catch (e) {
+      throw PullFailure('El servidor ${Uri.parse(baseUrl).host} respondió algo que no es EnRuta (${e.message}).');
+    } on Object catch (e) {
+      throw PullFailure(describeNetworkError(e, Uri.parse(baseUrl)));
     } finally {
       client.close(force: true);
     }

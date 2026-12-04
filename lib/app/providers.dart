@@ -302,10 +302,10 @@ class SavedApiBaseNotifier extends Notifier<String?> {
   }
 }
 
-/// Servidor al que habla la app: sesión remota → dispositivo vinculado por QR → URL de compilación → la guardada. Null = sin servidor.
+/// Servidor al que habla la app: sesión remota → dispositivo vinculado por QR → la que el usuario guardó → URL de compilación (`ENRUTA_API_BASE_URL`). Null = sin servidor.
 final apiBaseProvider = Provider<String?>((ref) {
   if (kIsWeb) return null;
-  return ref.watch(remoteSessionProvider)?.apiBase ?? ref.watch(remoteEndpointProvider)?.baseUrl ?? AppConfig.syncBaseUrl ?? ref.watch(savedApiBaseProvider);
+  return ref.watch(remoteSessionProvider)?.apiBase ?? ref.watch(remoteEndpointProvider)?.baseUrl ?? ref.watch(savedApiBaseProvider) ?? AppConfig.syncBaseUrl;
 });
 
 /// Envío de la ubicación del teléfono a la API pública (si está vinculado). Una instancia: conserva el buffer entre posiciones.

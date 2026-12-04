@@ -11,6 +11,7 @@ import 'sync/live_sync.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Firebase es opcional: si falta google-services.json (o es web) la app arranca igual, sin tiempo real.
-  final firebaseReady = kIsWeb ? false : await initializeFirebaseSafely(backgroundHandler: enrutaBackgroundMessage);
-  runApp(ProviderScope(overrides: [firebaseReadyProvider.overrideWithValue(firebaseReady)], child: const EnRutaApp()));
+  // `Firebase.initializeApp()` se ejecuta ANTES de `runApp()` (con google-services.json + plugin com.google.gms.google-services); si falla se guarda el motivo exacto.
+  final firebase = kIsWeb ? const FirebaseInitResult.failed('Firebase no se usa en la versión web.') : await initializeFirebaseSafely(backgroundHandler: enrutaBackgroundMessage);
+  runApp(ProviderScope(overrides: [firebaseInitProvider.overrideWithValue(firebase)], child: const EnRutaApp()));
 }

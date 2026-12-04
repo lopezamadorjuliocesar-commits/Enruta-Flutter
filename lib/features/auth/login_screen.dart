@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../../app/providers.dart';
 import '../../services/device_link_service.dart';
 import '../../services/remote_auth_service.dart';
+import '../../sync/server_settings.dart';
 import '../../domain/entities.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
@@ -32,6 +33,10 @@ class _LoginState extends ConsumerState<LoginScreen> {
   final _user = TextEditingController();
   final _server = TextEditingController();
   String? _notice;
+  bool _editServer = false;
+  String? _probeMessage;
+  bool _probeOk = false;
+  bool _probing = false;
   String _pin = '';
   String? _error;
   bool _busy = false;
@@ -85,7 +90,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
       final notifier = ref.read(sessionProvider.notifier);
       final typed = _server.text.trim();
       String? base = ref.read(apiBaseProvider);
-      if (base == null && typed.isNotEmpty) {
+      if (typed.isNotEmpty) {   // la URL escrita manda sobre la guardada (p. ej. cambió el túnel)
         final origin = normalizeApiOrigin(typed, allowInsecureHttp: kDebugMode);
         if (origin == null) throw const AuthException('auth.server', 'La URL del servidor no es válida. Debe empezar con https://');
         base = '$origin/api';
@@ -227,7 +232,7 @@ class _LoginState extends ConsumerState<LoginScreen> {
                         prefixIcon: Icon(Icons.alternate_email),
                       ),
                     ),
-                    if (ref.watch(apiBaseProvider) == null) ...[
+                    if (ref.watch(apiBaseProvider) == null || _editServer) ...[
                       const SizedBox(height: 12),
                       TextField(
                         controller: _server,
@@ -235,15 +240,46 @@ class _LoginState extends ConsumerState<LoginScreen> {
                         enableSuggestions: false,
                         keyboardType: TextInputType.url,
                         textInputAction: TextInputAction.done,
-                        onChanged: (_) => setState(() => _error = null),
-                        decoration: const InputDecoration(
-                          labelText: 'Servidor (solo la primera vez)',
+                        onChanged: (_) => setState(() {
+                          _error = null;
+                          _probeMessage = null;
+                        }),
+                        decoration: InputDecoration(
+                          labelText: ref.watch(apiBaseProvider) == null ? 'Servidor (solo la primera vez)' : 'Servidor (nueva URL)',
                           hintText: 'https://api.tu-dominio.com',
-                          helperText: 'Te lo da tu administrador. Vacío = cuentas locales de demostración.',
-                          prefixIcon: Icon(Icons.cloud_outlined),
+                          helperText: 'Te lo da tu administrador (PUBLIC_API_URL). Vacío = cuentas locales de demostración.',
+                          prefixIcon: const Icon(Icons.cloud_outlined),
                         ),
                       ),
-                    ],
+                      Wrap(children: [
+                        TextButton.icon(
+                          onPressed: _probing || _server.text.trim().isEmpty
+                              ? null
+                              : () async {
+                                  setState(() => _probing = true);
+                                  final r = await ref.read(serverSettingsProvider).test(_server.text);
+                                  if (mounted) {
+                                    setState(() {
+                                      _probing = false;
+                                      _probeOk = r.ok;
+                                      _probeMessage = r.message;
+                                    });
+                                  }
+                                },
+                          icon: const Icon(Icons.network_check),
+                          label: Text(_probing ? 'Probando…' : 'Probar conexión'),
+                        ),
+                      ]),
+                      if (_probeMessage != null) Text(_probeMessage!, style: TextStyle(color: _probeOk ? AppColors.success : AppColors.error, fontSize: 13)),
+                    ] else
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                          const Icon(Icons.cloud_done_outlined, size: 18, color: AppColors.textSecondary),
+                          Text(Uri.tryParse(ref.watch(apiBaseProvider) ?? '')?.host ?? '', style: const TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                          TextButton(onPressed: () => setState(() => _editServer = true), child: const Text('Cambiar servidor')),
+                        ]),
+                      ),
                     const SizedBox(height: 16),
                     const SectionTitle('PIN de 4 dígitos'),
                     const SizedBox(height: 8),

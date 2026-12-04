@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'device_link_service.dart';
+import 'net_error.dart';
 
 /// Respuesta del backend al pedir el Custom Token de Firebase del teléfono.
 class FirebaseSession {
@@ -51,15 +52,21 @@ class DeviceApi {
   }
 
   /// Custom Token de Firebase (uid = id del dispositivo). Null si el backend no tiene Firebase activo o no hay conexión.
-  Future<FirebaseSession?> firebaseSession(RemoteEndpoint e) async {
+  Future<FirebaseSession?> firebaseSession(RemoteEndpoint e) async => (await firebaseSessionWithReason(e)).$1;
+
+  /// Igual, pero con el MOTIVO exacto cuando no hay sesión de Firebase (red, backend sin Firebase, credencial revocada…).
+  Future<(FirebaseSession?, String?)> firebaseSessionWithReason(RemoteEndpoint e) async {
+    final uri = Uri.parse('${e.baseUrl}/v1/sync/firebase-token');
     try {
       final (code, json) = await _send('POST', e, '/v1/sync/firebase-token', const {});
-      if (code != 200 || json['enabled'] != true) return null;
+      if (code == 401 || code == 403) return (null, 'El servidor rechazó la credencial del dispositivo (HTTP $code): vincúlalo de nuevo con el QR.');
+      if (code != 200) return (null, describeHttpStatus(code, uri.host, serverMessage: json['error'] as String?));
+      if (json['enabled'] != true) return (null, 'El backend ${uri.host} no tiene Firebase activo (falta backend/firebase-service-account.json).');
       final token = json['token'], company = json['companyId'], device = json['deviceId'];
-      if (token is! String || company is! String || device is! String) return null;
-      return FirebaseSession(token: token, companyId: company, deviceId: device);
-    } on Exception {
-      return null;
+      if (token is! String || company is! String || device is! String) return (null, 'Respuesta incompleta del servidor al pedir el token de Firebase.');
+      return (FirebaseSession(token: token, companyId: company, deviceId: device), null);
+    } on Object catch (err) {
+      return (null, describeNetworkError(err, uri));
     }
   }
 

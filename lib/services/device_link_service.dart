@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'net_error.dart';
+
 /// Contenido de un QR de vinculación: el token de un solo uso y, si el panel lo
 /// incluyó, la URL PÚBLICA de la API. Con eso el teléfono llega al backend
 /// desde cualquier red (datos móviles u otro Wi-Fi), sin IPs de red local.
@@ -131,12 +133,10 @@ class DeviceLinkService {
         deviceId: device is Map ? device['id'] as String? : null,
         alias: device is Map ? device['alias'] as String? : null,
       );
-    } on TimeoutException {
-      throw const DeviceLinkException('El servidor tardó demasiado en responder. Revisa tu conexión a Internet.');
-    } on SocketException {
-      throw DeviceLinkException('No se pudo conectar con el servidor ($origin). Revisa tu conexión a Internet.');
-    } on HandshakeException {
-      throw DeviceLinkException('No se pudo establecer una conexión segura con $origin.');
+    } on DeviceLinkException {
+      rethrow;
+    } on Object catch (e) {
+      throw DeviceLinkException(describeNetworkError(e, Uri.parse(origin)));
     } finally {
       client.close(force: true);
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +11,9 @@ import '../../core/theme/tokens.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/common.dart';
 import '../../domain/enums.dart';
+import '../../services/firebase_live_service.dart';
 import '../../sync/live_sync.dart';
+import '../../sync/server_settings.dart';
 import '../../sync/pull_controller.dart';
 import '../../sync/sync_controller.dart';
 
@@ -34,6 +38,66 @@ Future<void> _pullFromServer(BuildContext context, WidgetRef ref) async {
   if (context.mounted) snack(context, r.message, error: !r.ok);
 }
 
+/// Cambiar la URL pública del servidor: se PRUEBA (DNS, HTTPS, backend de EnRuta, Firebase del backend) antes de guardarla.
+Future<void> _changeServer(BuildContext context, WidgetRef ref) => showDialog<void>(context: context, builder: (_) => const _ServerDialog());
+
+class _ServerDialog extends ConsumerStatefulWidget {
+  const _ServerDialog();
+  @override
+  ConsumerState<_ServerDialog> createState() => _ServerDialogState();
+}
+
+class _ServerDialogState extends ConsumerState<_ServerDialog> {
+  late final TextEditingController _c;
+  String? _message;
+  bool _ok = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = TextEditingController(text: (ref.read(apiBaseProvider) ?? '').replaceAll(RegExp(r'/api/?$'), ''));
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run({required bool save}) async {
+    setState(() => _busy = true);
+    final settings = ref.read(serverSettingsProvider);
+    final r = save ? await settings.save(_c.text) : await settings.test(_c.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _ok = r.ok;
+      _message = save && r.ok ? 'Guardado. ${r.message}' : r.message;
+    });
+    if (save && r.ok) {
+      unawaited(ref.read(liveSyncProvider.notifier).retry());
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Servidor de EnRuta'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: _c, keyboardType: TextInputType.url, autocorrect: false, decoration: const InputDecoration(labelText: 'URL pública (PUBLIC_API_URL)', hintText: 'https://tu-servidor.trycloudflare.com')),
+            if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: TextStyle(color: _ok ? AppColors.success : AppColors.error, fontSize: 13))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
+          TextButton(onPressed: _busy ? null : () => _run(save: false), child: Text(_busy ? 'Probando…' : 'Probar')),
+          TextButton(onPressed: _busy ? null : () => _run(save: true), child: const Text('Guardar')),
+        ],
+      );
+}
+
 /// Estado veraz: red del dispositivo, datos locales y servidor por separado.
 /// Tener red no significa que el servidor esté disponible.
 class SyncStatusScreen extends ConsumerWidget {
@@ -46,6 +110,7 @@ class SyncStatusScreen extends ConsumerWidget {
     final net = s.networkOnline;
     final linked = ref.watch(remoteEndpointProvider);
     final live = ref.watch(liveSyncProvider);
+    final session = ref.watch(remoteSessionProvider);
 
     Widget status(
       IconData icon,
@@ -99,25 +164,43 @@ class SyncStatusScreen extends ConsumerWidget {
               ),
               onTap: () => context.push('/sync/vincular'),
             ),
-            status(
-              Icons.bolt,
-              'Tiempo real (Firebase)',
-              live.active ? 'Conectado' : 'Inactivo',
-              live.active ? Tone.success : Tone.neutral,
-              live.active
-                  ? 'El panel te avisa al instante de precios, catálogo, rutas y cambios; el teléfono descarga solo.'
-                  : '${live.label}. Sin tiempo real, usa «Descargar datos» o abre la app para actualizar.',
+            ListRow(
+              leading: Icon(Icons.bolt, color: live.active ? AppColors.success : (live.phase == FirebasePhase.error ? AppColors.error : AppColors.textSecondary)),
+              title: 'Tiempo real (Firebase)',
+              // Estado COMPROBADO (instancia, sesión de Auth, lectura y escritura en Firestore) con el motivo exacto si falla.
+              subtitle: [live.label, if (live.detail != null && live.detail!.isNotEmpty) live.detail!, if (!live.active && live.phase != FirebasePhase.connecting) 'Toca para reintentar.'].join('\n'),
+              trailing: StatusBadge(
+                switch (live.phase) {
+                  FirebasePhase.connected => 'Conectado',
+                  FirebasePhase.connecting => 'Conectando…',
+                  FirebasePhase.error => 'Error',
+                  FirebasePhase.off => 'Sin sesión',
+                },
+                tone: switch (live.phase) {
+                  FirebasePhase.connected => Tone.success,
+                  FirebasePhase.connecting => Tone.info,
+                  FirebasePhase.error => Tone.error,
+                  FirebasePhase.off => Tone.neutral,
+                },
+              ),
+              onTap: live.phase == FirebasePhase.connecting ? null : () => ref.read(liveSyncProvider.notifier).retry(),
+            ),
+            ListRow(
+              leading: const Icon(Icons.link, color: AppColors.info),
+              title: 'Servidor',
+              subtitle: '${ref.watch(apiBaseProvider) ?? 'No configurado'}\nToca para cambiarlo o probar la conexión (si usas un túnel temporal, la URL cambia al reiniciarlo).',
+              onTap: () => _changeServer(context, ref),
             ),
             ListRow(
               leading: Icon(
                 Icons.cloud_download_outlined,
-                color: linked == null ? AppColors.textSecondary : AppColors.info,
+                color: (linked == null && session == null) ? AppColors.textSecondary : AppColors.info,
               ),
               title: 'Descargar datos del servidor',
-              subtitle: linked == null
-                  ? 'Disponible al vincular este teléfono con el panel.'
-                  : 'Trae productos, precios y clientes publicados en el panel web (solo lo que cambió desde la última descarga).',
-              onTap: linked == null ? null : () => _pullFromServer(context, ref),
+              subtitle: (linked == null && session == null)
+                  ? 'Disponible al iniciar sesión con tu código de empresa o al vincular este teléfono con el panel.'
+                  : 'Trae vehículo, ruta, clientes, inventario, catálogo y precios del panel web (con tu sesión o la del dispositivo vinculado).',
+              onTap: (linked == null && session == null) ? null : () => _pullFromServer(context, ref),
             ),
             status(
               Icons.dns_outlined,
