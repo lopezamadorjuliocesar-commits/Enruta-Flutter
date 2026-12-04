@@ -49,9 +49,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Documento del teléfono (estado, datosVersion): lo lee el propio teléfono y cualquier usuario de la empresa (un conductor con sesión PIN que
+    // tiene el teléfono vinculado también lo escucha). Solo puede escribir ÉL mismo y únicamente la marca de conexión: así la app comprueba de verdad
+    // que su sesión de Firebase y las reglas funcionan; todo lo demás lo escribe el backend.
     match /empresas/{empresaId}/dispositivos/{deviceId} {
-      allow read: if esDispositivo(empresaId, deviceId) || (mismaEmpresa(empresaId) && request.auth.token.torre == true);
-      allow write: if false;
+      allow read: if esDispositivo(empresaId, deviceId) || mismaEmpresa(empresaId);
+      allow update: if esDispositivo(empresaId, deviceId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimaConexion', 'appVersion']);
+      allow create, delete: if false;
     }
 
     match /empresas/{empresaId}/dispositivos/{deviceId}/posicion/{docId} {
@@ -70,7 +74,9 @@ service cloud.firestore {
     // o cambiaron su PIN. Jamás contiene el hash del PIN.
     match /empresas/{empresaId}/usuarios/{userId} {
       allow read: if mismaEmpresa(empresaId) && request.auth.uid == userId;
-      allow write: if false;
+      // Solo la marca de conexión de la propia app (comprobación real de sesión + reglas); el resto lo escribe el backend.
+      allow update: if mismaEmpresa(empresaId) && request.auth.uid == userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimaConexion', 'appVersion']);
+      allow create, delete: if false;
     }
 
     // Índice de códigos de empresa: solo lo usa el backend (Admin SDK). Un cliente no puede listar ni adivinar códigos.

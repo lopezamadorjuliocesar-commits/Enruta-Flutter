@@ -26,9 +26,10 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   }
 
   // ---------- públicas ----------
-  router.get('/health', wrap(async (_req, res) => {
+  // `/api/v1/health` y `/api/mobile/v1/health` son los alias que usa la app móvil para probar la conexión (sin sesión): informan también si el backend tiene Firebase activo.
+  router.get(['/health', '/v1/health', '/mobile/v1/health'], wrap(async (_req, res) => {
     const jobs = await queue.stats();
-    res.json({ ok: true, db: true, time: new Date(clock()).toISOString(), queue: jobs,
+    res.json({ ok: true, db: true, time: new Date(clock()).toISOString(), queue: jobs, publicApiUrl: config.publicApiUrl, firebase: { enabled: !!services.firebase?.enabled, projectId: services.firebase?.enabled ? services.firebase.projectId : null },
       modes: { rfc: adapters.rfc.describe(), mail: adapters.mail.describe(), pac: { mode: config.pacMode === 'live' ? 'live' : 'local', simulated: config.pacMode !== 'live' } } });
   }));
   // URLs públicas con las que se arma el QR de vinculación (dominio/túnel HTTPS; nunca una IP de red local).
@@ -45,18 +46,26 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   // Descarga: con la credencial del dispositivo O con la sesión del usuario que inició con código de empresa + correo + PIN.
   router.get(['/v1/sync/pull', '/mobile/v1/sync/pull'], limiter(120, 60_000), wrap(async (req, res) => {
     const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1]; const deviceHeader = req.get('x-device-token');
-    let actor;
+    let actor; let userCtx = null;
     try { actor = await fleet.deviceFromToken(deviceHeader || bearer); } catch (e) {
       if (deviceHeader || !bearer || e.code !== 'DEVICE_REQUIRED') throw e;       // no era un token de dispositivo: se prueba como sesión de usuario
-      const ctx = await auth.authenticate(bearer); actor = { id: null, alias: null, email: ctx.email, companyId: ctx.companyId, centerIds: ctx.accessibleCenterIds };
+      userCtx = await auth.authenticate(bearer); actor = { id: null, alias: null, email: userCtx.email, companyId: userCtx.companyId, centerIds: userCtx.accessibleCenterIds };
     }
-    res.set('Cache-Control', 'no-store').json(await fleet.syncPull(actor, req.query.since ? String(req.query.since) : null));
+    const out = await fleet.syncPull(actor, req.query.since ? String(req.query.since) : null);
+    if (userCtx) {
+      // Con sesión de usuario la descarga trae TAMBIÉN lo operativo del conductor: rutas asignadas (paradas, pedidos, estado), inventario a bordo y catálogo con precios/promociones vigentes.
+      out.routes = await routes.assignedTo(userCtx);
+      out.inventory = [];
+      for (const r of out.routes) { try { out.inventory.push({ routeId: r.id, load: (await execution.liveSummary(userCtx, r.id)).load }); } catch { /* ruta sin carga visible */ } }
+      out.catalog = userCtx.can('deliveries.execute') ? await execution.catalog(userCtx, null) : [];
+    }
+    res.set('Cache-Control', 'no-store').json(out);
   }));
   // Inicio de sesión del teléfono: { companyCode, email, pin } → sesión (Bearer) + datos del usuario/empresa + Custom Token de Firebase.
   router.post('/mobile/v1/auth/login', limiter(config.loginIpMax, 15 * 60_000, 'LOGIN_RATE_LIMITED'), wrap(async (req, res) => {
     const { ctx, ...out } = await auth.mobileLogin(req.body || {}, meta(req)); const fb = services.firebase; let firebaseToken = null;
     if (fb?.enabled) { try { firebaseToken = await fb.customToken(ctx); } catch { /* sin Custom Token la app sigue sin tiempo real */ } }
-    res.set('Cache-Control', 'no-store').json({ ok: true, ...out, firebaseToken, firebaseProjectId: fb?.enabled ? fb.projectId : null, apiUrl: config.publicApiUrl });
+    res.set('Cache-Control', 'no-store').json({ ok: true, ...out, tokenType: 'Bearer', firebaseToken, firebaseCustomToken: firebaseToken, firebaseProjectId: fb?.enabled ? fb.projectId : null, apiUrl: config.publicApiUrl });
   }));
   const deviceAuth = (req) => fleet.deviceFromToken(req.get('x-device-token') || /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1]);
   // Firebase para el teléfono: Custom Token (uid = id del dispositivo) con el que la app escucha SU documento en Firestore.

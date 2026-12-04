@@ -169,3 +169,16 @@ test('el pull trae el vehículo asignado al conductor (por su correo) con la fic
   const v = (await asUser(s.token, '/api/v1/sync/pull')).body.vehicle;
   assert.deepEqual([v.plate, v.brand, v.model, v.year, v.kind, v.capacityKg, v.economicNumber, v.status, v.driver], ['XYZ-777', 'Isuzu', 'ELF', 2021, 'Camión', 3500, 'E-12', 'Activo', 'Chofer Uno']);
 });
+
+test('conectividad móvil: /api/v1/health sin sesión (con estado de Firebase), CORS para móvil y pull completo con la sesión PIN', async () => {
+  for (const path of ['/api/health', '/api/v1/health', '/api/mobile/v1/health']) {
+    const h = await fetch(app.baseUrl + path).then((r) => r.json()); assert.equal(h.ok, true, path); assert.equal(typeof h.firebase.enabled, 'boolean'); assert.ok('publicApiUrl' in h);
+  }
+  // el móvil no manda Origin (no hay navegador); un origen web no autorizado no recibe cabeceras CORS
+  const bad = await fetch(app.baseUrl + '/api/v1/health', { headers: { Origin: 'https://evil.example' } }); assert.equal(bad.headers.get('access-control-allow-origin'), null);
+  const l = (await login({ companyCode: code, email: 'chofer@codigo.mx', pin: '4827' })).body;
+  assert.equal(l.tokenType, 'Bearer'); assert.ok('firebaseCustomToken' in l && 'firebaseToken' in l);
+  const pull = (await asUser(l.token, '/api/v1/sync/pull')).body;
+  for (const k of ['vehicle', 'products', 'clients', 'routes', 'inventory', 'catalog']) assert.ok(k in pull, k);
+  assert.ok(Array.isArray(pull.routes) && Array.isArray(pull.inventory) && Array.isArray(pull.catalog));
+});

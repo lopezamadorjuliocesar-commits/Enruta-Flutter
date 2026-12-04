@@ -31,6 +31,11 @@ test('sin dispositivo vinculado: la sesión PIN ve su ruta con paradas, el catá
   const cat = (await call('GET', '/api/mobile/v1/products')).body; assert.equal(cat.find((p) => p.sku === 'AGU').priceCents, 1000);
   assert.ok((await call('GET', '/api/mobile/v1/incident-reasons')).body.some((x) => x.code === 'CLIENT_CLOSED'));
   assert.equal((await call('GET', '/api/mobile/v1/routes/' + f.route.id + '/load')).body.load[0].remaining, 20);
+  // el pull de la sesión PIN trae lo operativo completo: ruta con paradas, inventario a bordo y catálogo con precios
+  const pull = (await call('GET', '/api/v1/sync/pull')).body;
+  assert.deepEqual(pull.routes.map((r) => r.id), [f.route.id]); assert.equal(pull.routes[0].stops.length, 2);
+  assert.deepEqual(pull.inventory.map((i) => [i.routeId, i.load[0].remaining]), [[f.route.id, 20]]);
+  assert.equal(pull.catalog.find((p) => p.sku === 'AGU').priceCents, 1000);
   // sin sesión sigue siendo 401; una sesión web (sin PIN) sin dispositivo sigue exigiendo dispositivo
   assert.equal((await fetch(app.baseUrl + '/api/mobile/v1/routes')).status, 401);
   assert.equal((await f.op.client.get('/api/mobile/v1/routes')).body.code, 'DEVICE_REQUIRED');
