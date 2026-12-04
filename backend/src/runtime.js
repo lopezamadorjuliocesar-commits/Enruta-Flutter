@@ -87,7 +87,17 @@ async function createRuntime(config, { clock = () => Date.now(), logger = consol
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(cors({ origin: (origin, cb) => cb(null, isOriginAllowed(config, origin)), credentials: true, allowedHeaders: ['Content-Type', 'Authorization', 'X-EnRuta-Client', 'Idempotency-Key', 'X-Client-Version', 'X-Device-Token'] }));
+  // CORS: web y móvil llegan desde otros dominios (Codespaces, Vercel, túneles). Las cabeceras propias de EnRuta y los métodos de escritura deben
+  // anunciarse en el preflight (OPTIONS) o el navegador bloquea la petición real; `credentials` permite la cookie de sesión.
+  app.use(cors({
+    origin: (origin, cb) => cb(null, isOriginAllowed(config, origin)),
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-EnRuta-Client', 'X-EnRuta-Background', 'Idempotency-Key', 'X-Client-Version', 'X-Device-Token'],
+    exposedHeaders: ['Idempotent-Replay', 'Retry-After'],
+    maxAge: 600,
+    optionsSuccessStatus: 204,
+  }));
   app.use('/api', (req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', http.csrfGuard);

@@ -48,13 +48,17 @@ export class CommerceApi {
   discounts(): Promise<DiscountDto[]> { return this.api.get('/discount-rules'); }
   saveDiscount(id: string | null, b: Record<string, unknown>): Promise<DiscountDto> { return id ? this.api.put(`/discount-rules/${id}`, b) : this.api.post('/discount-rules', b); }
   deleteDiscount(id: string): Promise<unknown> { return this.api.delete(`/discount-rules/${id}`); }
-  quote(clientId: string, productId: string, qty: number): Promise<QuoteDto> { return this.api.get('/pricing/quote', { params: { clientId, items: `${productId}:${qty}` } }); }
+  quote(clientId: string, productId: string, qty: number): Promise<QuoteDto> {
+    if (!productId) return Promise.resolve({ lines: [], totalCents: 0, maxDiscountBp: 0 } as unknown as QuoteDto);   // sin producto no se llama al endpoint (evita el 422)
+    return this.api.get('/pricing/quote', { params: { clientId, items: `${productId}:${Math.max(1, Math.floor(qty) || 1)}` } });
+  }
 
   stock(centerId?: string): Promise<StockView> { return this.api.get('/inventory/stock', { params: { centerId } }); }
   adjust(b: Record<string, unknown>): Promise<unknown> { return this.api.post('/inventory/adjust', b); }
   movements(centerId?: string): Promise<Movement[]> { return this.api.get('/inventory/movements', { params: { centerId } }); }
   routeLoad(routeId: string): Promise<RouteLoadLine[]> { return this.api.get(`/routes/${routeId}/load`); }
-  loadRoute(routeId: string, lines: { productId: string; qty: number }[]): Promise<RouteLoadLine[]> { return this.api.post(`/routes/${routeId}/load`, { lines }); }
+  /** Cada acción de carga lleva su propia Idempotency-Key: un doble clic o un reintento de red devuelve la misma respuesta sin volver a descontar stock. */
+  loadRoute(routeId: string, lines: { productId: string; qty: number }[], key: string = globalThis.crypto?.randomUUID?.() ?? `carga-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`): Promise<RouteLoadLine[]> { return this.api.post(`/routes/${routeId}/load`, { lines }, { headers: { 'Idempotency-Key': key } }); }
   orders(): Promise<OrderDto[]> { return this.api.get('/orders'); }
   createOrder(b: Record<string, unknown>): Promise<OrderDto> { return this.api.post('/orders', b); }
   cancelOrder(id: string): Promise<OrderDto> { return this.api.post(`/orders/${id}/cancel`, {}); }

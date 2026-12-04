@@ -94,8 +94,11 @@ function createPricingService({ store, clock }) {
 
     /** Cotización: precio efectivo por producto para un cliente (lista → promoción) y el descuento manual máximo del rol. */
     async quote(ctx, { clientId, items }) {
-      const lines = String(items ?? '').split(',').filter(Boolean).map((x) => { const [productId, qty] = x.split(':'); return { productId, qty: Number(qty ?? 1) }; });
-      if (!lines.length || lines.length > 100 || lines.some((l) => !Number.isInteger(l.qty) || l.qty <= 0)) throw unprocessable('Indica items=productoId:cantidad,… (cantidades enteras > 0).', 'ITEMS_INVALID');
+      // items = productoId:cantidad separados por coma (también ; o |, o repetido ?items=a:1&items=b:2). Sin items → cotización vacía (200), no un 422.
+      const lines = (Array.isArray(items) ? items.join(',') : String(items ?? '')).split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [productId, qty] = x.split(':'); return { productId: (productId ?? '').trim(), qty: qty === undefined || qty.trim() === '' ? 1 : Number(qty) }; });
+      clientId = typeof clientId === 'string' ? clientId.trim() : '';
+      if (!lines.length) return { lines: [], totalCents: 0, maxDiscountBp: ctx.maxDiscountBp };
+      if (lines.length > 100 || lines.some((l) => !l.productId || !Number.isInteger(l.qty) || l.qty <= 0)) throw unprocessable('Indica items=productoId:cantidad,… (cantidades enteras > 0).', 'ITEMS_INVALID');
       return store.read(async (r) => {
         if (clientId && !(await r.clients.get(ctx.companyId, ctx.accessibleCenterIds, clientId))) throw notFound('Cliente no encontrado.');
         const out = []; let total = 0;

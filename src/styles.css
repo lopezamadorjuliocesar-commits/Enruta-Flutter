@@ -611,3 +611,24 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
 .price-quote.add-field { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, .5fr) auto; }
 .price-quote.add-field > * { min-width: 0; }
 @media (max-width: 700px) { .price-quote.add-field { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .price-quote.add-field button { grid-column: 1 / -1; } }
+
+/* Inventario · Stock: el valor actual tiene su propio espacio antes del input y nunca se recorta */
+.stock-cell { display: grid; grid-template-columns: 3ch 3.6rem minmax(0, 135px); align-items: center; column-gap: 8px; min-width: 0; }
+.stock-cell .stock-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 4px; }
+.stock-cell .short-input { grid-column: 3; width: 100%; max-width: none; min-width: 0; box-sizing: border-box; }
+@media (max-width: 700px) { .stock-cell { grid-template-columns: 3ch auto minmax(0, 1fr); } }
+/* Inventario · Nuevo pedido de preventa: Cliente arriba; Producto + Cantidad + Agregar en una misma fila */
+.order-form { box-sizing: border-box; max-width: 100%; }
+.order-form .add-field { row-gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(70px, 110px) auto; box-sizing: border-box; padding: 15px 18px; margin: 0; max-width: 100%; }
+.order-form .add-field > * { min-width: 0; }
+.order-form .add-field > label:first-child { grid-column: 1 / -1; }
+.order-form .add-field button { grid-column: auto; white-space: nowrap; }
+.order-form .setting-row { margin: 0 18px; padding: 11px 0; min-width: 0; }
+.order-form .setting-row .icon-button { flex: 0 0 auto; margin-left: auto; margin-right: 4px; }
+.order-form .panel-footer { padding: 14px 18px; flex-wrap: wrap; }
+@media (max-width: 700px) { .order-form .add-field { grid-template-columns: minmax(0, 1fr) minmax(70px, 110px); } .order-form .add-field button { grid-column: 1 / -1; } }
+/* Modales de alta/edición: los grids de 2 columnas no deben desbordar el modal (Clave/Categoría, Precio/Estado) */
+.modal-card .form-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.modal-card .form-two > * { min-width: 0; }
+@media (max-width: 700px) { .modal-card .form-two { grid-template-columns: minmax(0, 1fr); } }
+.modal-card form input, .modal-card form select, .modal-card form textarea { box-sizing: border-box; max-width: 100%; }

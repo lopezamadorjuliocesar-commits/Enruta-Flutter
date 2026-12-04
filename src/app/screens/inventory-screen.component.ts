@@ -66,7 +66,8 @@ export class InventoryScreenComponent implements OnInit {
   async pickRoute(id: string): Promise<void> { this.loadRouteId.set(id); await this.refresh(); }
   async doLoad(): Promise<void> {
     const p = this.loadProduct(); if (!this.loadRouteId() || !p) { this.error.set('Elige una ruta y un producto.'); return; }
-    const out = await this.guard(() => this.api.loadRoute(this.loadRouteId(), [{ productId: p, qty: Math.floor(Number(this.loadQty())) }]), 'Carga registrada: el stock del centro bajó.'); if (out) this.load.set(out);
+    const qty = Math.floor(Number(this.loadQty())); if (!Number.isFinite(qty) || qty < 1) { this.error.set('La cantidad a cargar debe ser un entero mayor que 0.'); return; }
+    const out = await this.guard(() => this.api.loadRoute(this.loadRouteId(), [{ productId: p, qty }]), 'Carga registrada: el stock del centro bajó.'); if (out) this.load.set(out);
   }
 
   // ---- preventa ----

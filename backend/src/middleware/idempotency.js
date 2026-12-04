@@ -6,9 +6,10 @@ const { HttpError } = require('../utils/errors');
 const { sha256, iso } = require('../utils/ids');
 
 module.exports = function idempotency({ store, clock }) {
-  return async function idempotent(req, res, next) {
+  const build = (optional) => async function idempotent(req, res, next) {
     try {
       const key = req.get('idempotency-key');
+      if (!key && optional) return next();   // clientes que aún no la envían (panel web): sin clave no hay deduplicación
       if (!key || !/^[A-Za-z0-9_-]{8,80}$/.test(key)) throw new HttpError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Falta el encabezado Idempotency-Key (8 a 80 caracteres: letras, números, _ o -).');
       const body = Buffer.isBuffer(req.body) ? sha256(req.body.toString('latin1')) : JSON.stringify(req.body ?? {});
       const hash = sha256(`${req.method} ${req.baseUrl}${req.path}|${body}`); const companyId = req.ctx.companyId;
@@ -27,4 +28,6 @@ module.exports = function idempotency({ store, clock }) {
       next();
     } catch (e) { next(e); }
   };
+  const strict = build(false); strict.optional = build(true);
+  return strict;
 };

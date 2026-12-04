@@ -4,6 +4,7 @@ const rateLimit = require('express-rate-limit');
 const { badRequest, notFound, unprocessable } = require('../utils/errors');
 const { detectImage } = require('../storage/file-store');
 const h = require('../middleware/http');
+const { effectivePublicUrls } = require('../utils/public-urls');
 
 module.exports = function createRoutes({ config, store, queue, services, adapters, files, clock, bus, idempotency }) {
   const { reports, integrations, auth, admin, catalog, fiscal, fleet, routes, config: cfg, execution, tracking, pricing, inventory, settlements } = services;
@@ -29,13 +30,13 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   // `/api/v1/health` y `/api/mobile/v1/health` son los alias que usa la app móvil para probar la conexión (sin sesión): informan también si el backend tiene Firebase activo.
   router.get(['/health', '/v1/health', '/mobile/v1/health'], wrap(async (_req, res) => {
     const jobs = await queue.stats();
-    res.json({ ok: true, db: true, time: new Date(clock()).toISOString(), queue: jobs, publicApiUrl: config.publicApiUrl, firebase: { enabled: !!services.firebase?.enabled, projectId: services.firebase?.enabled ? services.firebase.projectId : null },
+    res.json({ ok: true, db: true, time: new Date(clock()).toISOString(), queue: jobs, publicApiUrl: effectivePublicUrls(config, _req).apiUrl, firebase: { enabled: !!services.firebase?.enabled, projectId: services.firebase?.enabled ? services.firebase.projectId : null },
       modes: { rfc: adapters.rfc.describe(), mail: adapters.mail.describe(), pac: { mode: config.pacMode === 'live' ? 'live' : 'local', simulated: config.pacMode !== 'live' } } });
   }));
   // URLs públicas con las que se arma el QR de vinculación (dominio/túnel HTTPS; nunca una IP de red local).
-  router.get('/system/network', (_req, res) => res.json({ publicWebUrl: config.publicWebUrl, publicApiUrl: config.publicApiUrl }));
+  router.get('/system/network', (req, res) => res.json(((u) => ({ publicWebUrl: u.webUrl, publicApiUrl: u.apiUrl }))(effectivePublicUrls(config, req))));
   // Contrato móvil: el dispositivo confirma la vinculación con el token del QR (sin sesión de usuario).
-  router.post(['/mobile/link', '/mobile/v1/link'], limiter(30, 60_000), wrap(async (req, res) => res.json(await fleet.mobileLink(req.body || {}))));
+  router.post(['/mobile/link', '/mobile/v1/link'], limiter(30, 60_000), wrap(async (req, res) => res.json(await fleet.mobileLink(req.body || {}, effectivePublicUrls(config, req)))));
   // Sincronización de la app Flutter (offline-first): la operación llega desde cualquier red con la credencial del dispositivo vinculado.
   router.post(['/v1/sync/operations', '/mobile/v1/sync/operations'], limiter(600, 60_000), wrap(async (req, res) => {
     const bearer = /^Bearer\s+(\S+)/i.exec(req.get('authorization') || '')?.[1];
@@ -308,7 +309,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.put('/vehicles/:id', dev, wrap(async (req, res) => res.json(await fleet.vehicles.update(req.ctx, req.params.id, req.body || {}))));
   router.delete('/vehicles/:id', dev, wrap(async (req, res) => { await fleet.vehicles.remove(req.ctx, req.params.id); res.status(204).end(); }));
   router.get('/devices', dev, wrap(async (req, res) => res.json(await fleet.devices.list(req.ctx))));
-  router.post('/devices/link-qr', dev, wrap(async (req, res) => res.status(201).json(await fleet.devices.linkQr(req.ctx))));
+  router.post('/devices/link-qr', dev, wrap(async (req, res) => res.status(201).json(await fleet.devices.linkQr(req.ctx, effectivePublicUrls(config, req)))));
   router.get('/devices/link-qr/:jti', dev, wrap(async (req, res) => res.json(await fleet.devices.linkQrStatus(req.ctx, req.params.jti))));
   router.get('/devices/positions', dev, wrap(async (req, res) => res.json(await fleet.devices.positions(req.ctx))));
   router.get('/devices/:id', dev, wrap(async (req, res) => res.json(await fleet.devices.get(req.ctx, req.params.id))));
@@ -316,7 +317,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.put('/devices/:id', dev, wrap(async (req, res) => res.json(await fleet.devices.update(req.ctx, req.params.id, req.body || {}))));
   router.delete('/devices/:id', dev, wrap(async (req, res) => { await fleet.devices.remove(req.ctx, req.params.id); res.status(204).end(); }));
   router.post('/devices/:id/revoke', dev, wrap(async (req, res) => res.json(await fleet.devices.revoke(req.ctx, req.params.id))));
-  router.post('/devices/:id/link-token', dev, wrap(async (req, res) => res.json(await fleet.devices.linkToken(req.ctx, req.params.id))));
+  router.post('/devices/:id/link-token', dev, wrap(async (req, res) => res.json(await fleet.devices.linkToken(req.ctx, req.params.id, effectivePublicUrls(config, req)))));
 
   // Estado de la cola de la empresa
   router.get('/queue/jobs', need('config.manage'), wrap(async (req, res) => {
@@ -347,7 +348,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
   router.post('/inventory/adjust', need('inventory.manage'), wrap(async (req, res) => res.json(await inventory.adjust(req.ctx, req.body || {}))));
   router.get('/inventory/movements', need('inventory.read'), wrap(async (req, res) => res.json(await inventory.movements(req.ctx, req.query))));
   router.get('/routes/:id/load', need('inventory.read'), wrap(async (req, res) => res.json(await inventory.routeLoad(req.ctx, req.params.id))));
-  router.post('/routes/:id/load', need('inventory.manage'), wrap(async (req, res) => res.status(201).json(await inventory.loadRoute(req.ctx, req.params.id, req.body || {}))));
+  router.post('/routes/:id/load', need('inventory.manage'), idempotency.optional, wrap(async (req, res) => res.status(201).json(await inventory.loadRoute(req.ctx, req.params.id, req.body || {}))));
   // ---------------- portal de negocios ----------------
   router.get('/portal/pending', need('clients.write'), wrap(async (req, res) => res.json(await services.portal.pending(req.ctx))));
   router.post('/clients/:id/portal/approve', need('clients.write'), wrap(async (req, res) => res.json(await services.portal.decide(req.ctx, req.params.id, { approve: true }))));

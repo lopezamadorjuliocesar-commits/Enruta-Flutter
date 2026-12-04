@@ -808,9 +808,10 @@ export class EnrutaState {
     const active = (this.draftStatus || 'Activo') === 'Activo' ? 'ACTIVE' : 'INACTIVE';
     try {
       if (kind === 'producto') {
-        const price = this.draftPrice.trim() === '' ? null : Number(this.draftPrice);
+        const priceText = String(this.draftPrice ?? '').trim();   // el input numérico entrega un number al editarlo: no es string
+        const price = priceText === '' ? null : Number(priceText);
         if (price !== null && (!Number.isFinite(price) || price < 0)) { this.fail('El precio debe ser un número positivo.'); return; }
-        const body = { name, sku: this.draftCode.trim() || undefined, category: this.draftCategory.trim() || null, description: this.draftDetail.trim() || null, price, status: active };
+        const body = { name, sku: String(this.draftCode ?? '').trim() || undefined, category: String(this.draftCategory ?? '').trim() || null, description: String(this.draftDetail ?? '').trim() || null, price, status: active };
         if (existing?.uid) await this.ops.updateProduct(existing.uid, body); else await this.ops.createProduct(body);
       } else if (kind === 'cliente') {
         let lat = this.draftLat.trim() === '' ? NaN : Number(this.draftLat); let lng = this.draftLng.trim() === '' ? NaN : Number(this.draftLng);

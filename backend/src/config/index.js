@@ -67,7 +67,7 @@ function createConfig(env = process.env, overrides = {}) {
     publicWebUrl,
     publicApiUrl,
     // Orígenes web autorizados (CORS): la web pública, los de CORS_ORIGINS (coma; admite comodín de subdominio: https://*.vercel.app) y, solo en desarrollo, localhost.
-    corsOrigins: [...new Set([originOf(publicWebUrl), ...(production ? [] : ['http://localhost:4200', 'http://127.0.0.1:4200']), ...envStr(env, 'CORS_ORIGINS', '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)].filter(Boolean))],
+    corsOrigins: [...new Set([originOf(publicWebUrl), ...(production ? [] : ['http://localhost:4200', 'http://127.0.0.1:4200', 'https://*.app.github.dev']), ...envStr(env, 'CORS_ORIGINS', '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)].filter(Boolean))],
     cookieSecure,
     cookieSameSite: ['lax', 'strict', 'none'].includes(sameSite) ? sameSite : (crossOrigin && cookieSecure ? 'none' : 'lax'),
     sessionIdleMinutes: envInt(env, 'SESSION_IDLE_MINUTES', 12 * 60),

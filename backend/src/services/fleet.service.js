@@ -102,15 +102,15 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     async remove(ctx, id) { await store.tx(async (r) => { const before = await r.devices.get(ctx.companyId, id); if (!(await r.devices.delete(ctx.companyId, id))) throw notFound('Dispositivo no encontrado.'); r.vehicles.touch(ctx.companyId, before?.vehicle_id); await audit(r, ctx, 'device.deleted', { entity: 'device', entityId: id }); }); },
 
     /** QR para un dispositivo ya registrado: invalida los anteriores y emite uno nuevo de un solo uso. */
-    async linkToken(ctx, id) {
+    async linkToken(ctx, id, urls) {
       return store.tx(async (r) => {
         const d = await r.devices.get(ctx.companyId, id); if (!d) throw notFound('Dispositivo no encontrado.');
         if (d.status === 'Robado') throw new HttpError(403, 'DEVICE_STOLEN', 'Un dispositivo marcado como robado no puede vincularse.');
-        return issueToken(r, ctx, id);
+        return issueToken(r, ctx, id, 'Repartidor', urls);
       }).then(async (out) => { await mirrorLink(ctx.companyId, out.jti, { estado: 'pending', rol: out.role, expiraEn: out.expiresAt, deviceId: id }); return out; });
     },
     /** QR genérico: el dispositivo se crea cuando la app escanea el código. */
-    async linkQr(ctx) { const out = await store.tx((r) => issueToken(r, ctx, null)); await mirrorLink(ctx.companyId, out.jti, { estado: 'pending', rol: out.role, expiraEn: out.expiresAt }); return out; },
+    async linkQr(ctx, urls) { const out = await store.tx((r) => issueToken(r, ctx, null, 'Repartidor', urls)); await mirrorLink(ctx.companyId, out.jti, { estado: 'pending', rol: out.role, expiraEn: out.expiresAt }); return out; },
     /** Revoca el dispositivo: su credencial deja de servir de inmediato y el panel/otros clientes se enteran por SSE. */
     async revoke(ctx, id) {
       const out = await store.tx(async (r) => {
@@ -150,17 +150,18 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     });
   }
 
-  async function issueToken(r, ctx, deviceId, role = 'Repartidor') {
+  async function issueToken(r, ctx, deviceId, role = 'Repartidor', urls = null) {
+    const apiUrl = urls?.apiUrl || config.publicApiUrl; const webUrl = urls?.webUrl || config.publicWebUrl;
     const token = randomToken(32); const id = uuid(); const at = new Date(clock()); const expiresAt = addMinutes(at, LINK_TTL_MIN);
     if (deviceId) await r.linkTokens.invalidateForDevice(deviceId, iso(at));
     await r.linkTokens.create({ id, tokenHash: sha256(token), companyId: ctx.companyId, deviceId, expiresAt: iso(expiresAt), createdAt: iso(at), role });
     await audit(r, ctx, 'device.link_token_issued', { entity: 'device', entityId: deviceId, detail: { jti: id } });
     // El QR lleva todo lo necesario para vincular desde CUALQUIER red: token + URL pública de la API (la app Flutter la toma del propio QR).
-    return { token, jti: id, status: 'pending', role, expiresAt: iso(expiresAt), ttlSeconds: LINK_TTL_MIN * 60, apiUrl: config.publicApiUrl, linkUrl: `${config.publicWebUrl}/repartidor/vincular#t=${token}&api=${encodeURIComponent(config.publicApiUrl)}` };
+    return { token, jti: id, status: 'pending', role, expiresAt: iso(expiresAt), ttlSeconds: LINK_TTL_MIN * 60, apiUrl, linkUrl: `${webUrl}/repartidor/vincular#t=${token}&api=${encodeURIComponent(apiUrl)}` };
   }
 
   /** La app móvil confirma la vinculación con el token del QR. Devuelve la credencial del dispositivo (Bearer). */
-  async function mobileLink(b = {}) {
+  async function mobileLink(b = {}, urls = null) {
     if (!b.token || typeof b.token !== 'string') throw badRequest('Falta el token del QR.');
     const hash = sha256(b.token); const deviceToken = randomToken(32);
     return store.tx(async (r) => {
@@ -189,7 +190,7 @@ function createFleetService({ config, store, clock, bus, firebase }) {
       await r.deviceSessions.create({ id: uuid(), tokenHash: sha256(deviceToken), deviceId: d.id, companyId, createdAt: at });
       await audit(r, { companyId, name: 'Dispositivo móvil' }, 'device.linked', { entity: 'device', entityId: d.id, detail: { alias: d.alias } });
       const info = await r.devices.get(companyId, d.id);
-      return { _companyId: companyId, _jti: tok.id, ok: true, deviceToken, apiUrl: config.publicApiUrl, role: tok.role || 'Repartidor', companyId, device: { id: info.id, alias: info.alias }, driver: info.driver_id ? { id: info.driver_id, name: info.driver_name } : null, vehicle: info.vehicle_plate || null };
+      return { _companyId: companyId, _jti: tok.id, ok: true, deviceToken, apiUrl: urls?.apiUrl || config.publicApiUrl, role: tok.role || 'Repartidor', companyId, device: { id: info.id, alias: info.alias }, driver: info.driver_id ? { id: info.driver_id, name: info.driver_name } : null, vehicle: info.vehicle_plate || null };
     });
   }
 
@@ -251,8 +252,8 @@ function createFleetService({ config, store, clock, bus, firebase }) {
     await store.tx((r) => r.pushTargets.setFcm(device.id, v)); return { ok: true };
   }
   devices.positions = (ctx) => store.read(async (r) => (await r.devicePositions.list(ctx.companyId)).map((p) => ({ deviceId: p.device_id, alias: p.alias, plate: p.vehicle_plate ?? null, vehicle: p.vehicle_label ?? null, driver: p.driver_name ?? null, vehicleStatus: p.vehicle_status ?? null, lat: p.lat, lng: p.lng, accuracyM: p.accuracy_m, speedMps: p.speed_mps, heading: p.heading, recordedAt: p.recorded_at })));
-  return { drivers, vehicles, devices, syncIngest, syncPull, ingestPosition, setFcmToken, mobileLink: async (b) => {
-    const out = await mobileLink(b); const jti = out._jti; const companyId = out._companyId;
+  return { drivers, vehicles, devices, syncIngest, syncPull, ingestPosition, setFcmToken, mobileLink: async (b, urls) => {
+    const out = await mobileLink(b, urls); const jti = out._jti; const companyId = out._companyId;
     bus?.publish({ companyId, type: 'device.linked', data: { deviceId: out.device.id, alias: out.device.alias, jti } });
     await mirrorLink(companyId, jti, { estado: 'linked', deviceId: out.device.id, alias: out.device.alias, vinculadoEn: t() });
     delete out._companyId; delete out._jti; return out;
