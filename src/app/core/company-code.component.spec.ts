@@ -22,7 +22,7 @@ describe('CompanyCodeComponent', () => {
     const f = render('ENR-AB12');
     await f.componentInstance.copy(); f.detectChanges();
     expect(written).toEqual(['ENR-AB12']);
-    expect((f.nativeElement as HTMLElement).querySelector('button')?.textContent).toContain('Copiado');
+    expect((f.nativeElement as HTMLElement).querySelector('button')?.textContent).toContain('✓');
   });
 
   it('sin código no muestra un botón vacío (barra lateral) y en las páginas indica «—»', () => {

@@ -10,7 +10,7 @@ import { ChangeDetectionStrategy, Component, Input, signal } from '@angular/core
       <span class="company-code" data-testid="company-code">
         @if (label) { <small>Código de empresa</small> }
         <code>{{ code }}</code>
-        <button type="button" class="company-code-copy" [attr.aria-label]="'Copiar el código de empresa ' + code" title="Copiar" (click)="copy()">{{ copied() ? '✓ Copiado' : 'Copiar' }}</button>
+        <button type="button" class="company-code-copy" [attr.aria-label]="'Copiar el código de empresa ' + code" title="Copiar" (click)="copy()">{{ copied() ? '✓' : (label ? 'Copiar' : '⧉') }}</button>
       </span>
     } @else if (label) { <span class="company-code"><small>Código de empresa</small><code>—</code></span> }`,
   styles: [`

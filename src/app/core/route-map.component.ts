@@ -20,7 +20,7 @@ export interface MapMarker {
   /** Marcador de vehículo (torre de control): su estilo depende del origen/frescura del dato. */
   vehicle?: 'REAL' | 'SIMULATED' | 'STALE' | 'OFFLINE';
 }
-export interface MapLine { color: string; coords: number[][]; }
+export interface MapLine { color: string; coords: number[][]; /** Línea recta de respaldo (sin Directions): se dibuja discontinua. */ estimated?: boolean; }
 
 @Component({
   selector: 'app-route-map',
@@ -52,6 +52,7 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
   private map: any; private gl: any; private domMarkers: any[] = [];
   private geolocate: any;
   private signature = ''; private loaded = false; private fitted = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   async ngAfterViewInit(): Promise<void> {
     if (!isPlatformBrowser(this.platform)) return;
@@ -79,10 +80,14 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
         this.map.on('load', () => {
           this.map.addSource('lines', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
           this.map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': .82 } });
-          this.map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5, 'line-opacity': .96 } });
+          this.map.addLayer({ id: 'lines', type: 'line', source: 'lines', filter: ['!=', ['get', 'estimated'], true], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5, 'line-opacity': .96 } });
+          // Respaldo sin Directions: línea recta discontinua entre paradas consecutivas.
+          this.map.addLayer({ id: 'lines-estimated', type: 'line', source: 'lines', filter: ['==', ['get', 'estimated'], true], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-opacity': .9, 'line-dasharray': [2, 1.5] } });
           this.loaded = true;
           this.status.set('');
           this.map.resize();
+          // Al llegar desde el inicio de sesión el contenedor puede medir 0 al crearse el mapa: se reajusta cada vez que cambia de tamaño.
+          if (typeof ResizeObserver !== 'undefined') { this.resizeObserver = new ResizeObserver(() => { this.map?.resize(); }); this.resizeObserver.observe(this.host.nativeElement); }
           this.draw();
           if (this.browserLocation && this.locate && 'geolocation' in navigator) timer(400).subscribe(() => this.geolocate?.trigger());
         });
@@ -107,7 +112,7 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
     if (this.loaded) this.zone.runOutsideAngular(() => this.draw());
   }
 
-  ngOnDestroy(): void { this.domMarkers.forEach((marker) => marker.remove()); this.map?.remove(); }
+  ngOnDestroy(): void { this.resizeObserver?.disconnect(); this.domMarkers.forEach((marker) => marker.remove()); this.map?.remove(); }
 
   private draw(): void {
     if (!this.map || !this.gl) return;
@@ -150,9 +155,11 @@ export class RouteMapComponent implements AfterViewInit, DoCheck, OnDestroy {
     }
     const features = this.lines.filter((line) => line.coords.length > 1).map((line) => {
       line.coords.forEach((c) => bounds.extend(c as [number, number])); count += 1;
-      return { type: 'Feature', properties: { color: line.color }, geometry: { type: 'LineString', coordinates: line.coords } };
+      return { type: 'Feature', properties: { color: line.color, estimated: !!line.estimated }, geometry: { type: 'LineString', coordinates: line.coords } };
     });
     (this.map.getSource('lines') as any)?.setData({ type: 'FeatureCollection', features });
+    // Diagnóstico (y pruebas): cuántos pines y tramos hay dibujados.
+    this.host.nativeElement.dataset['markerCount'] = String(this.domMarkers.length); this.host.nativeElement.dataset['lineCount'] = String(features.length);
     this.map.getCanvas().style.cursor = this.pick ? 'crosshair' : '';
     const key = this.fitOnce ? JSON.stringify([this.markers.map((m) => (m.vehicle ? `v${m.id}` : m.id)), this.lines.length]) : '';
     if (count && (this.fitOnce ? key !== this.fitKey : (!this.pick || !this.fitted))) {

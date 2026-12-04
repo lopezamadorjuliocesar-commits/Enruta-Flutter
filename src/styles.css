@@ -574,9 +574,12 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
 .device-detail .tab-panel { padding: 16px 18px; gap: 12px; min-width: 0; max-width: 100%; }
 .device-detail .tab-panel .primary-button { width: 100%; max-width: 100%; }
 .device-detail .qr-card { width: 100%; max-width: 100%; }
-.device-detail .panel-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px 18px; align-items: stretch; }
-.device-detail .panel-footer > button { width: 100%; min-width: 0; padding-inline: 8px; white-space: normal; }
-@media (max-width: 420px) { .device-detail .panel-footer { grid-template-columns: minmax(0, 1fr); } }
+.device-detail .detail-list { padding: 0 18px; min-width: 0; }
+.device-detail .detail-list > div { min-width: 0; }
+.device-detail .detail-list strong { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.device-detail .panel-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; padding: 14px 18px; }
+.device-detail .panel-footer > button { flex: 0 1 auto; min-width: 0; margin: 0; }
+@media (max-width: 700px) { .device-detail .panel-footer > button { flex: 1 1 0; } }
 
 /* Usuarios y roles · «Permisos del rol»: selector, alta de rol y botones respetan el padding de la tarjeta */
 .role-panel { min-width: 0; overflow: hidden; }
@@ -599,3 +602,12 @@ a.back-link, a.text-button { text-decoration: none; cursor: pointer; }
 .vehicle-detail { min-width: 0; overflow: hidden; }
 .vehicle-detail .detail-list { padding: 0 18px; }
 .vehicle-detail .panel-footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+/* Código de empresa en la barra lateral: el botón de copiar nunca se recorta */
+.company-switch > span:nth-of-type(2) { min-width: 0; }
+.company-switch .company-code { max-width: 100%; flex-wrap: nowrap; gap: 6px; margin-top: 4px; }
+
+/* Listas de precios · «Probar un precio»: cuatro campos en una fila, sin que el botón caiga debajo */
+.price-quote.add-field { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, .5fr) auto; }
+.price-quote.add-field > * { min-width: 0; }
+@media (max-width: 700px) { .price-quote.add-field { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .price-quote.add-field button { grid-column: 1 / -1; } }

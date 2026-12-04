@@ -316,7 +316,9 @@ export class EnrutaState {
   get rolesData(): RoleDto[] { return this.admin.roles(); }
   readonly routeColors = ['#1769aa', '#17865b', '#d9822b', '#8b5cf6', '#d64545', '#0ea5a5'];
   private readonly mapbox = inject(MapboxService);
-  private readonly overviewGeometries = new Map<number, { signature: string; coords: number[][] }>();
+  private readonly overviewGeometries = new Map<number, { signature: string; coords: number[][]; estimated: boolean }>();
+  /** El Map de geometrías no es reactivo: este contador (señal) avisa a la vista cada vez que cambia, para que la línea aparezca sin recargar. */
+  overviewTick = 0;
   private readonly pendingOverviewRoutes = new Map<number, string>();
 
   private get hasStorage(): boolean { return typeof localStorage !== 'undefined'; }
@@ -782,6 +784,7 @@ export class EnrutaState {
       detail: `${r.stopIds.length} paradas · ${r.operatorName ?? 'Sin operador'} · ${r.day ?? ''} · revisión ${r.approval?.revision ?? r.revision}`, status: 'Pendiente' }));
     if (this.activeRouteId && !this.routes.some((route) => route.id === this.activeRouteId)) this.activeRouteId = null;
     void this.refreshRoute();
+    void this.refreshOverviewRoutes();   // la línea de la torre de control se calcula en cuanto llegan las rutas (también tras iniciar sesión), no solo al abrir esa pantalla
   }
   /** Ejecuta una acción de ruta en el servidor y recarga. Los errores del servidor (revisión, validaciones, permisos) se muestran tal cual. */
   private async routeAction(job: () => Promise<RouteDto>, ok?: string): Promise<RouteDto | null> {
@@ -908,8 +911,8 @@ export class EnrutaState {
       }));
   }
 
-  get plannerLines(): { color: string; coords: number[][] }[] {
-    return this.routeMetrics.geometry.length > 1 ? [{ color: '#4f35d5', coords: this.routeMetrics.geometry }] : [];
+  get plannerLines(): { color: string; coords: number[][]; estimated?: boolean }[] {
+    return this.routeMetrics.geometry.length > 1 ? [{ color: '#4f35d5', coords: this.routeMetrics.geometry, estimated: this.routeMetrics.estimated }] : [];
   }
 
   get overviewMarkers(): {
@@ -940,11 +943,12 @@ export class EnrutaState {
     return out;
   }
 
-  get overviewLines(): { color: string; coords: number[][] }[] {
+  get overviewLines(): { color: string; coords: number[][]; estimated?: boolean }[] {
+    void this.overviewTick;
     return this.routes.filter((route) => route.status !== 'Cancelada').flatMap((route) => {
       const geometry = this.overviewGeometries.get(route.id);
       return geometry?.coords.length
-        ? [{ color: '#4f35d5', coords: geometry.coords }]
+        ? [{ color: '#4f35d5', coords: geometry.coords, estimated: geometry.estimated }]
         : [];
     });
   }
@@ -980,10 +984,13 @@ export class EnrutaState {
           .filter((stop) => stop.lat !== undefined && stop.lng !== undefined)
           .map((stop) => ({ lat: stop.lat as number, lng: stop.lng as number }))
         : [];
-      if (JSON.stringify(currentPoints) !== signature || !result || result.estimated || result.geometry.length < 2) return;
+      if (JSON.stringify(currentPoints) !== signature || !result || result.geometry.length < 2) return;
 
-      this.overviewGeometries.set(route.id, { signature, coords: result.geometry });
+      // Con la ruta vial de Mapbox Directions; si no está disponible, una línea recta (discontinua) que une las paradas en orden: la ruta nunca queda solo en pines.
+      this.overviewGeometries.set(route.id, { signature, coords: result.geometry, estimated: result.estimated });
+      this.overviewTick += 1;
     }));
+    this.overviewTick += 1;
   }
 
   selectRoute(id: number | string | null): void {

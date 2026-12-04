@@ -412,7 +412,7 @@ describe('AppComponent', () => {
     expect(state.toast).toContain('volvió a Borrador'); expect(state.toast).toContain('revisión 3');
   });
 
-  it('draws road directions in the control tower and skips estimated straight lines', async () => {
+  it('draws road directions in the control tower and falls back to a dashed straight line between the stops', async () => {
     const state = component.state;
     const mapbox = TestBed.inject(MapboxService);
     state.clients = [
@@ -430,7 +430,7 @@ describe('AppComponent', () => {
 
     await state.refreshOverviewRoutes();
 
-    expect(state.overviewLines).toEqual([{ color: '#4f35d5', coords: roadGeometry }]);
+    expect(state.overviewLines).toEqual([{ color: '#4f35d5', coords: roadGeometry, estimated: false }]);
 
     directions.and.resolveTo({
       distanceKm: 2,
@@ -441,7 +441,22 @@ describe('AppComponent', () => {
     state.clients[1].lng = -99.15;
     await state.refreshOverviewRoutes();
 
-    expect(state.overviewLines).toEqual([]);
+    // Sin Directions la ruta no queda solo en pines: se dibuja la línea recta (marcada como estimada → discontinua) entre las paradas en orden.
+    expect(state.overviewLines).toEqual([{ color: '#4f35d5', coords: [[-99.13, 19.43], [-99.14, 19.44]], estimated: true }]);
+  });
+
+  it('hydrates the control tower line as soon as the routes arrive after login (no reload needed)', async () => {
+    const state = component.state;
+    const mapbox = TestBed.inject(MapboxService);
+    const spy = spyOn(mapbox, 'directions').and.resolveTo({ distanceKm: 1, durationMin: 3, geometry: [[-99.13, 19.43], [-99.14, 19.44]], estimated: true });
+    state.clients = [{ id: 1, name: 'A', detail: '', status: 'Activo', lat: 19.43, lng: -99.13 }, { id: 2, name: 'B', detail: '', status: 'Activo', lat: 19.44, lng: -99.14 }];
+    const before = state.overviewTick;
+    state.routes = [{ id: 11, name: 'Ruta', detail: '', status: 'Publicada', stopIds: [1, 2] }];
+    expect(state.overviewLines).toEqual([]);          // aún sin geometría
+    await state.refreshOverviewRoutes();
+    expect(spy).toHaveBeenCalled();
+    expect(state.overviewTick).toBeGreaterThan(before);   // la vista se entera (señal) sin recargar
+    expect(state.overviewLines.length).toBe(1);
   });
 
   it('renders every administrator and access screen', async () => {
