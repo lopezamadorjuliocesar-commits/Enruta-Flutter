@@ -18,7 +18,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
 
   // Entrega del token: cookie HttpOnly para web; en el cuerpo solo si el cliente es móvil (Authorization: Bearer).
   async function deliverSession(req, res, out, status = 200) {
-    res.append('Set-Cookie', h.sessionCookie(config, out.token, { keep: out.keep, expiresAt: out.expiresAt }));
+    res.append('Set-Cookie', h.sessionCookie(config, out.token, { keep: out.keep, expiresAt: out.expiresAt }, req));
     const ctx = await auth.authenticate(out.token); ctx.ip = req.ip;
     const body = { ok: true, session: await auth.sessionInfo(ctx), expiresAt: new Date(out.expiresAt).toISOString() };
     if (req.get('x-enruta-client') === 'mobile') body.token = out.token;
@@ -114,7 +114,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
 
   // ---------- autenticadas ----------
   router.use(authed);
-  router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true }); }));
+  router.post('/auth/logout', wrap(async (req, res) => { await auth.logout(req.ctx); res.append('Set-Cookie', h.clearCookie(config, req)); res.json({ ok: true }); }));
   // Sesión del teléfono: 200 si sigue vigente (con el pinVersion actual); 401 SESSION_REVOKED / USER_INACTIVE si el administrador la cerró.
   router.get('/mobile/v1/auth/session', wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await auth.mobileSession(req.ctx))));
   // Custom Token de Firebase para la sesión móvil vigente (uid = id del usuario): el teléfono lo pide al abrir la app para escuchar `empresas/{id}` y su `usuarios/{uid}`.
@@ -137,7 +137,7 @@ module.exports = function createRoutes({ config, store, queue, services, adapter
 
   router.get('/auth/sessions', wrap(async (req, res) => res.json(await auth.listSessions(req.ctx))));
   router.delete('/auth/sessions', wrap(async (req, res) => { if (req.query.others !== '1') throw badRequest('Usa ?others=1 para cerrar las demás sesiones.'); res.json(await auth.revokeOtherSessions(req.ctx)); }));
-  router.delete('/auth/sessions/:id', wrap(async (req, res) => { const r = await auth.revokeSession(req.ctx, req.params.id); if (r.current) res.append('Set-Cookie', h.clearCookie(config)); res.json({ ok: true, ...r }); }));
+  router.delete('/auth/sessions/:id', wrap(async (req, res) => { const r = await auth.revokeSession(req.ctx, req.params.id); if (r.current) res.append('Set-Cookie', h.clearCookie(config, req)); res.json({ ok: true, ...r }); }));
 
   router.put('/me', wrap(async (req, res) => res.json(await auth.updateProfile(req.ctx, req.body || {}))));
   router.put('/me/password', limiter(10, 15 * 60_000), wrap(async (req, res) => res.json(await auth.changePassword(req.ctx, req.body || {}))));

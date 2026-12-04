@@ -23,14 +23,30 @@ function csrfGuard(req, _res, next) {
   if (v !== 'web' && v !== 'mobile') return next(new HttpError(403, 'CSRF', 'Falta el encabezado X-EnRuta-Client.'));
   next();
 }
-function sessionCookie(config, token, { keep, expiresAt }) {
-  const parts = [`${COOKIE}=${token}`, 'HttpOnly', 'Path=/api', `SameSite=${sameSite(config)}`];
+/**
+ * Atributos de la cookie de sesión según CÓMO llega la petición. Si la web se sirve desde otro sitio que la API
+ * (p. ej. web en http://localhost:4200 y API en un túnel https://….trycloudflare.com) el navegador descarta una cookie
+ * SameSite=Lax en las peticiones XHR: el login "funciona" pero todas las llamadas siguientes responden 401.
+ * Cuando la petición es HTTPS y el Origin es de otro sitio, la cookie se emite SameSite=None; Secure.
+ */
+function cookiePolicy(config, req) {
+  let sameSite = config.cookieSameSite || 'lax'; let secure = !!config.cookieSecure;
+  const origin = req?.get?.('origin');
+  if (origin && req.secure && sameSite !== 'strict') {
+    let crossSite = false;
+    try { crossSite = new URL(origin).host !== req.get('host'); } catch { /* Origin inválido: se deja la política configurada */ }
+    if (crossSite) { sameSite = 'none'; secure = true; }
+  }
+  return { sameSite: sameSite.charAt(0).toUpperCase() + sameSite.slice(1), secure };
+}
+function sessionCookie(config, token, { keep, expiresAt }, req) {
+  const { sameSite, secure } = cookiePolicy(config, req);
+  const parts = [`${COOKIE}=${token}`, 'HttpOnly', 'Path=/api', `SameSite=${sameSite}`];
   if (keep) parts.push(`Expires=${new Date(expiresAt).toUTCString()}`);
-  if (config.cookieSecure) parts.push('Secure');
+  if (secure) parts.push('Secure');
   return parts.join('; ');
 }
-const clearCookie = (config) => `${COOKIE}=; HttpOnly; Path=/api; SameSite=${sameSite(config)}; Max-Age=0${config.cookieSecure ? '; Secure' : ''}`;
-const sameSite = (config) => { const v = config.cookieSameSite || 'lax'; return v.charAt(0).toUpperCase() + v.slice(1); };
+const clearCookie = (config, req) => { const { sameSite, secure } = cookiePolicy(config, req); return `${COOKIE}=; HttpOnly; Path=/api; SameSite=${sameSite}; Max-Age=0${secure ? '; Secure' : ''}`; };
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const meta = (req) => ({ ip: req.ip, ua: req.get('user-agent') || '' });
